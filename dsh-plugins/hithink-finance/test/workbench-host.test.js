@@ -560,7 +560,7 @@ test('combined Typert face registers once and only shipped template bytes are tr
   assert.equal(liveMethod.mode, 'stream');
   assert.deepEqual(liveMethod.cancellation, { parameter: 'signal' });
   const templates = (await workbench.templateList()).data;
-  assert.equal(templates.length, 41);
+  assert.deepEqual(templates.map(({ id }) => id), workbenchTemplates.map(({ id }) => `template:${id}`));
   assert.ok(templates.every((item) => !('html' in item) && !('sampleHtml' in item)));
   const staticPage = (await workbench.templateGet('template:stock-overview')).data;
   assert.equal(staticPage.dataMode, 'sample');

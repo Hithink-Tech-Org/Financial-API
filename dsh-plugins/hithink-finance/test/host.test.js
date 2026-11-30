@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { access, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -133,15 +133,20 @@ test('bounds card data and carries custom source without execution', async (t) =
   assert.equal((await execute({ ...args, custom: { source: 'x'.repeat(33 * 1024) } })).error.code, 'FINANCE_INVALID_RENDER_INPUT');
 });
 
-test('registers the 14 original packaged CLI skills and one DSH presentation skill', async () => {
+test('registers the packaged CLI skills and the DSH presentation skill with usable content', async () => {
   const registrations = [];
   const { directory } = resolveCliPackage();
   await mountFinanceSkills({ skills: { register: (skill) => registrations.push(skill) } }, directory);
-  assert.equal(registrations.length, 15);
-  const skill = registrations.find(({ name }) => name === 'hithink-finance-market');
-  assert.equal(skill.resourceBase.path, dirname(skill.path));
-  const content = await readFile(skill.path, 'utf8');
-  assert.ok(content.includes(skill.content) && content.includes(skill.description));
+  const entries = await readdir(join(directory, 'skills'), { withFileTypes: true });
+  const cliSkills = entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
+  assert.ok(cliSkills.includes('hithink-finance-market'));
+  assert.deepEqual(registrations.map(({ name }) => name).sort(), [...cliSkills, 'hithink-finance-dsh'].sort());
+  for (const skill of registrations) {
+    assert.equal(skill.resourceBase.path, dirname(skill.path));
+    const content = await readFile(skill.path, 'utf8');
+    assert.ok(skill.content.trim() && skill.description.trim(), skill.name);
+    assert.ok(content.includes(skill.content) && content.includes(skill.description), skill.name);
+  }
   assert.ok(registrations.find(({ name }) => name === 'hithink-finance-dsh').content.includes('hithink_finance_render'));
 });
 

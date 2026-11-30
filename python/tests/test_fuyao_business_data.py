@@ -60,12 +60,11 @@ def test_invalid_business_parameters_fail_before_http(monkeypatch, name, params)
 
 
 @pytest.mark.parametrize('name', ['special_data_skyrocket_list', 'special_data_hot_stock_list'])
-def test_hot_list_limit_is_bounded_and_defaulted(monkeypatch, name):
+def test_hot_list_accepts_the_upper_limit(monkeypatch, name):
     calls = []
     monkeypatch.setattr(client, '_get', lambda p, q: calls.append(q) or {})
-    getattr(client, name)()
     getattr(client, name)(limit=100)
-    assert calls == [{'period': 'day', 'limit': 30}, {'period': 'day', 'limit': 100}]
+    assert calls == [{'period': 'day', 'limit': 100}]
 
 
 @pytest.mark.parametrize('command,args,name,expected', [

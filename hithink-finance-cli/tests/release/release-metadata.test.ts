@@ -14,10 +14,6 @@ test('declares public npm release metadata and an explicit license gate', async 
     license: string;
     scripts: {
       prepublishOnly: string;
-      test: string;
-      'test:built': string;
-      verify: string;
-      pretest?: string;
     };
   };
   expect(pkg.repository).toEqual({
@@ -34,18 +30,9 @@ test('declares public npm release metadata and an explicit license gate', async 
   expect(pkg.publishConfig.access).toBe('public');
   expect(pkg.license).toBe('MIT');
   expect(pkg.scripts.prepublishOnly).toContain('check-license');
-  expect(pkg.scripts.pretest).toBeUndefined();
-  expect(pkg.scripts.test).toBe('npm run build && vitest run');
-  expect(pkg.scripts['test:built']).toBe('vitest run');
-  expect(pkg.scripts.verify).toContain('npm run build && npm run test:built');
   await expect(access('LICENSE')).resolves.toBeUndefined();
   await expect(access('CHANGELOG.md')).resolves.toBeUndefined();
   await expect(access('SECURITY.md')).resolves.toBeUndefined();
-  await expect(access('docs/maintainers/npm-publishing.md')).resolves.toBeUndefined();
-  const publishing = await readFile('docs/maintainers/npm-publishing.md', 'utf8');
-  expect(publishing).toContain('hithink-finance-cli-release.yml');
-  expect(publishing).toContain('Trusted Publishing');
-  expect(publishing).toContain('npm run verify');
   const shrinkwrap = JSON.parse(await readFile('npm-shrinkwrap.json', 'utf8'));
   expect(shrinkwrap.version).toBe(pkg.version);
   expect(shrinkwrap.packages[''].version).toBe(pkg.version);

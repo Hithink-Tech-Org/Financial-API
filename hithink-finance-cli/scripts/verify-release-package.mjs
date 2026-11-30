@@ -6,6 +6,7 @@ import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { execa } from 'execa';
 import { writeReleaseReceipt } from './validate-release.mjs';
 
 const run = promisify(execFile);
@@ -48,6 +49,7 @@ try {
   const prefix = path.join(smokeRoot, 'installed');
   await npm([
     'install',
+    '--global',
     '--prefix',
     prefix,
     '--prefer-offline',
@@ -57,7 +59,11 @@ try {
     '--no-fund',
     tarball,
   ]);
-  const installed = path.join(prefix, 'node_modules', pkg.name);
+  const globalModules =
+    process.platform === 'win32'
+      ? path.join(prefix, 'node_modules')
+      : path.join(prefix, 'lib', 'node_modules');
+  const installed = path.join(globalModules, pkg.name);
   const home = path.join(smokeRoot, 'user');
   await mkdir(home);
   const adapter = path.join(smokeRoot, 'home.mjs');
@@ -108,7 +114,16 @@ syncBuiltinESMExports();\n`,
       throw error;
     }
   }
-  assert.equal((await cli(['--version'])).trim(), pkg.version);
+  const launcher =
+    process.platform === 'win32'
+      ? path.join(prefix, 'hithink-finance.cmd')
+      : path.join(prefix, 'bin', 'hithink-finance');
+  const version = await execa(launcher, ['--version'], {
+    env: { ...smokeEnv, NODE_OPTIONS: `--import=${pathToFileURL(adapter).href}` },
+    cwd: smokeRoot,
+    timeout: 20000,
+  });
+  assert.equal(version.stdout, pkg.version);
   assert.equal(JSON.parse(await cli(['capabilities', '--format', 'json'])).ok, true);
   const status = JSON.parse(await cli(['auth', 'status', '--format', 'json'], 3));
   assert.equal(status.data.connected, false);
@@ -116,6 +131,9 @@ syncBuiltinESMExports();\n`,
   assert.equal(doctor.ok, true);
   assert.equal(doctor.data.duckdb.available, true);
   assert.equal(doctor.data.authentication.configured, false);
+  const plan = JSON.parse(await cli(['uninstall', '--plan', '--format', 'json']));
+  assert.equal(plan.ok, true);
+  assert.equal(plan.data.purge_data, false);
   const skills = path.join(installed, 'skills');
   const manifest = JSON.parse(await readFile(path.join(skills, 'manifest.json'), 'utf8'));
   assert.equal(manifest.cliVersion, pkg.version);

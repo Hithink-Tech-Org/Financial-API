@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections import Counter
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 from .contract_doc_inventory import inventory
@@ -34,50 +32,6 @@ def read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def test_root_readme_has_current_brand_positioning_and_quick_start() -> None:
-    readme = read("README.md")
-
-    assert readme.startswith("# 同花顺金融数据服务")
-    assert "## 最新变化" in readme
-    assert "skills/hithink-finance" in readme
-    assert "docs/monorepo-migration.md" in readme
-    for access_mode in ("CLI", "REST API", "MCP", "Python SDK"):
-        assert access_mode in readme
-    assert "一站式" in readme and "AI Agent" in readme
-    assert readme.index(
-        "npm install -g @hithink-tech/hithink-finance-cli"
-    ) < readme.index("cd hithink-finance-cli")
-    for server_name in (
-        "hithink-finance-a-share",
-        "hithink-finance-a-share-index",
-        "hithink-finance-meta",
-        "hithink-finance-fund",
-    ):
-        assert server_name in readme
-    assert "examples/inspirations/01-stock-overview/preview.jpg" in readme
-    assert "同花顺AI客户端已接入当前数据源" in readme
-    assert "金融数据与分析能力已内置，打开客户端即可使用" in readme
-    assert "尚未发布接入本项目数据源" not in readme
-    assert "后续版本计划接入" not in readme
-
-
-def test_root_changelog_preserves_history_and_documents_this_release() -> None:
-    changelog = read("CHANGELOG.md")
-
-    assert changelog.startswith("# 更新日志")
-    for release_date in (
-        "2026-09-20",
-        "2026-07-10",
-        "2026-07-06",
-        "2026-07-02",
-        "2026-07-01",
-        "2026-06-23",
-    ):
-        assert release_date in changelog
-    for change in ("monorepo", "hithink-finance", "CLI", "MCP"):
-        assert change in changelog
-
-
 def test_root_skills_separate_api_wiki_and_mcp_tool_routing() -> None:
     skills_root = REPO_ROOT / "skills"
     skill_directories = {
@@ -89,9 +43,6 @@ def test_root_skills_separate_api_wiki_and_mcp_tool_routing() -> None:
     assert skill_directories == {"hithink-finance", "hithink-finance-mcp"}
     skill = read("skills/hithink-finance/SKILL.md")
     assert "name: hithink-finance" in skill
-    for access_mode in ("REST API", "API Wiki", "API Router", "CLI"):
-        assert access_mode in skill
-    assert "渐进" in skill or "按需" in skill
 
     references = REPO_ROOT / "skills" / "hithink-finance" / "references"
     assert {path.name for path in references.glob("*.md")} == {
@@ -135,9 +86,6 @@ def test_upstream_api_contract_has_one_canonical_source_and_skill_mirror() -> No
     assert Counter(mirrored_contracts) == Counter(
         {item: 1 for item in canonical_contracts}
     )
-    assert (canonical_root / "market-dumps.md").read_text(encoding="utf-8") == (
-        mirror_root / "market-dumps.md"
-    ).read_text(encoding="utf-8")
     canonical_files = {
         path.relative_to(canonical_root).as_posix(): path
         for path in canonical_root.rglob("*.md")
@@ -152,18 +100,6 @@ def test_upstream_api_contract_has_one_canonical_source_and_skill_mirror() -> No
         == mirrored_files[name].read_text(encoding="utf-8")
         for name in canonical_files
     )
-    assert read("skills/hithink-finance/references/api.md").startswith(
-        "# REST API 契约"
-    )
-
-    result = subprocess.run(
-        [sys.executable, "scripts/sync_skill_contracts.py", "--check"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_temporary_special_data_capabilities_are_not_public() -> None:

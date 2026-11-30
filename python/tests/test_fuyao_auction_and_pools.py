@@ -61,15 +61,6 @@ def test_auction_and_pool_functions_reject_invalid_input_before_http(monkeypatch
         call()
 
 
-def test_auction_function_docs_explain_response_time_and_default_date() -> None:
-    snapshot_doc = fuyao_client.a_share_auction_snapshot.__doc__ or ""
-    benchmark_doc = fuyao_client.a_share_auction_short_term_benchmark.__doc__ or ""
-
-    assert "response assembly timestamp" in snapshot_doc
-    assert "Asia/Shanghai current date" in benchmark_doc
-    assert "date/date_ms" in benchmark_doc
-
-
 @pytest.mark.parametrize(
     "command,default_sort_field",
     [

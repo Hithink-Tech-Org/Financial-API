@@ -218,12 +218,12 @@ def test_hot_list_cli_commands_map_arguments(monkeypatch):
     monkeypatch.setattr(
         fuyao_cli,
         "special_data_skyrocket_list",
-        lambda period, limit=30: calls.append(("skyrocket", period, limit)) or {},
+        lambda period, limit: calls.append(("skyrocket", period, limit)) or {},
     )
     monkeypatch.setattr(
         fuyao_cli,
         "special_data_hot_stock_list",
-        lambda period, limit=30: calls.append(("hot", period, limit)) or {},
+        lambda period, limit: calls.append(("hot", period, limit)) or {},
     )
     monkeypatch.setattr(
         fuyao_cli,
@@ -244,7 +244,7 @@ def test_hot_list_cli_commands_map_arguments(monkeypatch):
     parser = fuyao_cli.build_parser()
 
     argv_sets = [
-        ["skyrocket-list", "--period", "hour"],
+        ["skyrocket-list", "--period", "hour", "--limit", "57"],
         ["hot-stock-list"],
         ["hot-stock-list-history", "--date", "2026-07-01"],
         [
@@ -269,7 +269,7 @@ def test_hot_list_cli_commands_map_arguments(monkeypatch):
         args.func(args)
 
     assert calls == [
-        ("skyrocket", "hour", 30),
+        ("skyrocket", "hour", 57),
         ("hot", "day", 30),
         ("history", "2026-07-01"),
         ("trend", "300033.SZ", "2026-06-01", "2026-07-01"),

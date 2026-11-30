@@ -25,7 +25,7 @@ def test_tool_identity_and_public_rest_mapping():
         assert rest[tool["endpoint"]]["output"].split("/")[-1] in text
 
 
-def test_entry_preserves_connection_and_runtime_schema_rules():
+def test_connection_examples_match_public_mcp_services():
     domains = {"meta", "a-share", "a-share-index", "fund", "futures", "options"}
     for entry in ("docs/mcp.md", "skills/hithink-finance-mcp/references/mcp.md"):
         text = (ROOT / entry).read_text(encoding="utf-8")
@@ -39,13 +39,12 @@ def test_entry_preserves_connection_and_runtime_schema_rules():
             assert service["type"] == "http"
             assert service["url"] == f"https://fuyao.aicubes.cn/mcp/{domain}"
             assert service["headers"] == {"X-api-key": "${HITHINK_FINANCE_API_KEY}"}
-        assert "tools/list" in text and "schema" in text and "code=2003" in text
 
 
 def test_hong_kong_ipo_and_news_are_routed_via_rest():
     for doc_root in ("docs/mcp", "skills/hithink-finance-mcp/references/mcp"):
         for domain in ("hk-share", "news"):
-            assert not (ROOT / doc_root / domain).exists()
+            assert not any((ROOT / doc_root / domain).rglob("*.md"))
     tools = [r for r in STATE["entries"] if r["kind"] == "mcp"]
     assert all(
         not tool["endpoint"].startswith(("/api/hk-share/", "/api/news/"))

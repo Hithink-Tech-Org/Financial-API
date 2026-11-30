@@ -41,12 +41,16 @@ async function output(format: OutputFormat, language: 'zh-CN' | 'en', debug = fa
   return value;
 }
 
+function unwrapLines(value: string) {
+  return value.replace(/\r?\n[ \t]*/gu, '');
+}
+
 test.each(['json', 'ndjson', 'csv', 'table'] as const)(
   'normal auth %s contains useful state without storage internals',
   async (format) => {
     for (const language of ['zh-CN', 'en'] as const) {
       const value = await output(format, language);
-      expect(value).not.toContain(location);
+      expect(unwrapLines(value)).not.toContain(location);
       expect(value).not.toMatch(/凭据文件|存储方式|encrypted|cleanup_pending|"storage"/u);
       if (format === 'json' || format === 'ndjson') {
         expect(JSON.parse(value).data).toEqual({
@@ -63,7 +67,7 @@ test.each(['json', 'ndjson', 'csv', 'table'] as const)(
 
 test('storage diagnostics remain available only when explicitly requested', async () => {
   expect(JSON.parse(await output('json', 'zh-CN', true)).data.storage).toEqual(status.storage);
-  expect(await output('table', 'zh-CN', true)).toContain(location);
+  expect(unwrapLines(await output('table', 'zh-CN', true))).toContain(location);
 });
 
 test('unrelated data output is not projected as authentication state', async () => {

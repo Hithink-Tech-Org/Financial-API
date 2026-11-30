@@ -15,13 +15,10 @@ import fuyao_client  # noqa: E402
 
 
 def test_fund_functions_do_not_expose_fund_type_input() -> None:
-    fund_functions = (
-        getattr(fuyao_client, name)
-        for name in fuyao_client.__all__
-        if name.startswith("fund_")
-    )
-
-    assert all("fund_type" not in inspect.signature(fn).parameters for fn in fund_functions)
+    fund_exports = {name for name in fuyao_client.__all__ if name.startswith("fund_")}
+    assert {"fund_profile_detail", "fund_market_snapshot"} <= fund_exports
+    for name in fund_exports:
+        assert "fund_type" not in inspect.signature(getattr(fuyao_client, name)).parameters, name
 
 
 @pytest.mark.parametrize(

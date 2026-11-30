@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { writeReleaseReceipt } from '../../../hithink-finance-cli/scripts/validate-release.mjs';
+import { bundledExamples } from '../src/host/workbench-templates.js';
 
 const exec = promisify(execFile);
 assert(process.env.npm_execpath, 'Run through npm run verify:release-package.');
@@ -62,7 +63,11 @@ async function checkHost(prefix) {
     pathToFileURL(path.join(path.dirname(main), 'workbench-templates.js'))
   );
   const samples = workbenchTemplates.filter(({ dataMode }) => dataMode === 'sample');
-  assert.equal(samples.length, 33);
+  const expectedSamples = bundledExamples().map(({ name }) => `${name}.html`).sort();
+  assert.ok(expectedSamples.length > 0);
+  const installedSamples = await readdir(path.join(directory, 'dist', 'workbench-samples'));
+  assert.deepEqual(installedSamples.sort(), expectedSamples);
+  assert.equal(samples.length, expectedSamples.length);
   for (const { id } of samples) assert.match(await getTemplateSample(id), /<html\b/iu, id);
 
   const tools = new Set();

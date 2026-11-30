@@ -23,11 +23,11 @@ test('command registration does not load the DuckDB native module', async () => 
     `
     import { register } from 'node:module';
     register('data:text/javascript,' + encodeURIComponent('export function resolve(s,c,n) { if (s.startsWith("@duckdb/")) throw Error("unexpected native database load"); return n(s,c); }'), import.meta.url);
-    await import('./dist/cli/program.js');
-    console.log('registered');
+    process.argv = [process.execPath, 'dist/cli/main.js', '--help'];
+    await import('./dist/cli/main.js');
   `,
   ]);
-  expect(result.stdout).toBe('registered');
+  expect(result.stdout).toMatch(/^Usage: hithink-finance\b/mu);
 });
 
 test('warm version and capabilities stay within a conservative local budget', async () => {

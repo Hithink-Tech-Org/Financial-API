@@ -2,38 +2,36 @@ import { execa } from 'execa';
 import { expect, test } from 'vitest';
 import { remoteCapabilities } from '../../src/contracts/remote-capabilities.js';
 import { localCapabilities } from '../../src/contracts/local-capabilities.js';
+import { createCliContext } from '../../src/cli/context.js';
+import { createProgram } from '../../src/cli/program.js';
+import { createGlobalAuthProvider } from '../../src/infrastructure/credentials/auth-factory.js';
+import { createPlatformPaths } from '../../src/infrastructure/filesystem/platform-paths.js';
 
-const localCommands = [
-  ['worker', 'status'],
-  ['worker', 'stop'],
-  ['data', 'init'],
-  ['data', 'sync'],
-  ['data', 'status'],
-  ['data', 'validate'],
-  ['data', 'repair'],
-  ['data', 'migrate'],
-  ['data', 'clean'],
-  ['data', 'remove'],
-  ['db', 'describe'],
-  ['db', 'query'],
-  ['db', 'export'],
-  ['market', 'panel'],
-  ['market', 'adjustment-factors'],
-  ['skills', 'status'],
-  ['skills', 'sync'],
-  ['skills', 'remove'],
-];
+test('registers every runtime command advertised by the remote and local catalogs', () => {
+  const env = {};
+  const platformPaths = createPlatformPaths({ homeDir: process.cwd(), env });
+  const baseUrl = 'https://example.test';
+  const program = createProgram({ name: 'test-cli', version: '0.0.0' }, createCliContext([]), {
+    authProvider: createGlobalAuthProvider(baseUrl, env),
+    fuyaoBaseUrl: baseUrl,
+    packageRoot: process.cwd(),
+    platformPaths,
+    resolvedConfig: {
+      dbPath: platformPaths.defaultDbPath,
+      profile: 'default',
+      format: 'json',
+      updateCheck: false,
+    },
+  });
 
-test('exposes all remote and local capability paths', async () => {
-  expect(remoteCapabilities).toHaveLength(113);
-  expect(localCapabilities.map((item) => item.command.join(' ')).sort()).toEqual(
-    localCommands.map((item) => item.join(' ')).sort(),
-  );
-  for (const command of localCommands) {
-    const result = await execa('node', ['dist/cli/main.js', 'help', ...command], { reject: false });
-    expect(result.exitCode, command.join(' ')).toBe(0);
+  for (const { id, command } of [...remoteCapabilities, ...localCapabilities]) {
+    let registered: typeof program | undefined = program;
+    for (const segment of command) {
+      registered = registered?.commands.find((child) => child.name() === segment);
+    }
+    expect(registered?.name(), id).toBe(command.at(-1));
   }
-}, 30_000);
+});
 
 test('local command schemas expose required CLI options', async () => {
   const expected = new Map([

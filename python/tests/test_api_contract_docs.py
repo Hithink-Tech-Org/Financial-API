@@ -110,8 +110,10 @@ def test_local_contract_links_and_fragments_resolve():
 
 def test_response_examples_are_valid_json():
     for record in REST:
-        text = (ROOT / record["output"]).read_text(encoding="utf-8")
-        for example in re.findall(r"```json\s*\n(.*?)\n```", text, re.S):
+        text = interface_body(record)
+        examples = re.findall(r"^```json[ \t]*\n(.*?)\n^```[ \t]*$", text, re.M | re.S)
+        assert examples, record["id"]
+        for example in examples:
             json.loads(example)
 
 
@@ -119,7 +121,9 @@ def test_trading_calendar_example_dates_match_shanghai_timestamps():
     text = body("/api/a-share/calendar/trading-days")
     example = json.loads(re.search(r"```json\s*\n(.*?)\n```", text, re.S)[1])
     shanghai = timezone(timedelta(hours=8))
-    for item in example["data"]["item"]:
+    items = example["data"]["item"]
+    assert items
+    for item in items:
         day = datetime.fromtimestamp(item["date_ms"] / 1000, shanghai)
         assert day.strftime("%Y%m%d") == item["date"]
         assert (day.hour, day.minute, day.second) == (0, 0, 0)

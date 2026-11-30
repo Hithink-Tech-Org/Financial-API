@@ -15,13 +15,14 @@ test('prints package and executable version', async () => {
     command: 'version',
     data: {
       package: '@hithink-tech/hithink-finance-cli',
+      version: packageVersion,
     },
   });
 });
 
 test('supports conventional --version and caller request IDs', async () => {
   const version = await execa('node', ['dist/cli/main.js', '--version']);
-  expect(version.stdout).toMatch(/^\d+\.\d+\.\d+/u);
+  expect(version.stdout).toBe(packageVersion);
   const result = await execa('node', [
     'dist/cli/main.js',
     'version',

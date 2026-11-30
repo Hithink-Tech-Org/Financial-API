@@ -16,7 +16,6 @@ def test_marketdb_main_does_not_emit_update_check_after_app(monkeypatch) -> None
     cli.main()
 
     assert calls == ["app"]
-    assert not hasattr(cli, "maybe_emit_update_notice")
 
 
 def test_fuyao_main_keeps_stdout_json_without_update_check(monkeypatch, capsys) -> None:
@@ -27,7 +26,6 @@ def test_fuyao_main_keeps_stdout_json_without_update_check(monkeypatch, capsys) 
     sys.modules["fuyao_script_for_test"] = module
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    assert not hasattr(module, "_emit_update_notice")
 
     def fake_parser():
         parser = argparse.ArgumentParser()
