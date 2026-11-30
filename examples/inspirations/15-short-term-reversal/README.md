@@ -37,6 +37,8 @@
 
 ## 同花顺金融数据能力
 
+- 推荐路径：Parquet · 横截面回测。
+
 唯一金融数据源：同花顺金融数据 API。官方接口聚合：llms-full.txt。
 
 - `GET /dump/market-dumps/daily-k/download-url`

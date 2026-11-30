@@ -1,6 +1,6 @@
 ---
 name: hithink-finance-mcp
-description: 配置、连接和诊断同花顺金融数据 MCP；通过 MCP 查询股票、财报、估值、指数、基金、期货期权、新股与资讯，选择业务域和 tool，并查询工具参数、返回字段及调用约束。
+description: 配置、连接和诊断同花顺金融数据 MCP，查询 A 股行情、财报、估值和新股，或查询指数、基金、期货期权与标的元信息。按业务域选择工具，读取参数、返回字段和调用约束。
 ---
 
 # hithink finance MCP
@@ -19,12 +19,10 @@ description: 配置、连接和诊断同花顺金融数据 MCP；通过 MCP 查�
 | --- | --- |
 | 名称、ticker、证券代码消歧；代码表与交易日程 | [公共基础数据](references/mcp/meta/README.md) |
 | A 股价格、历史行情、公司行动、财报、估值、集合竞价、异动、榜单与 A 股新股 | [A 股](references/mcp/a-share/README.md) |
-| 港股新股递表、认购、上市日历与发行详情 | [港股新股](references/mcp/hk-share/README.md) |
 | 指数、概念与行业板块目录、成分股和行情 | [指数与板块](references/mcp/index/README.md) |
-| 基金档案、公司和经理、持仓、净值、收益、基金财务、资讯、回测、指标、QDII 额度及 ETF/LOF 行情 | [公募基金](references/mcp/fund/README.md) |
+| 基金档案、公司和经理、持仓、净值、收益、基金财务、基金资讯、回测、指标、QDII 额度及 ETF/LOF 行情 | [公募基金](references/mcp/fund/README.md) |
 | 期货品种、合约、持仓、仓单、基差、交易时段、日程与行情 | [期货](references/mcp/futures/README.md) |
 | 期权品种、合约、交易时段与行情 | [期权](references/mcp/options/README.md) |
-| 资讯详情、快讯、公告解读、专题、异动解读与个股分时新闻 | [资讯](references/mcp/news/README.md) |
 
 1. 仅查询工具说明时，读取对应目录，按链接锚点定位业务文档中的目标 tool 小节。
 2. 实际取数时，用户只给名称或不完整代码，先用公共基础数据域的 `get_meta_tickers_search` 消歧为唯一 `thscode`。

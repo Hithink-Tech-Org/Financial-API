@@ -36,6 +36,8 @@
 
 ## 同花顺金融数据能力
 
+- 推荐路径：REST API · 财务报表。
+
 唯一金融数据源：同花顺金融数据 API。官方接口聚合：llms-full.txt。
 
 - `GET /api/meta/tickers/list?asset_type=a-share`

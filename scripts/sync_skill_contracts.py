@@ -23,12 +23,10 @@ MCP_DETAIL_TARGET = MCP_REFERENCES / "mcp"
 MCP_ROUTE_DOMAINS = (
     "meta",
     "a-share",
-    "hk-share",
     "index",
     "fund",
     "futures",
     "options",
-    "news",
 )
 MCP_TOOL_ROW = re.compile(r"^\| \[[^]]+\]\(([^)]+\.md)\) \| `(get_[^`]+)` \|", re.M)
 MCP_ENDPOINT = re.compile(r"> 对应 REST 端点：\[`(GET /api/[a-z0-9/-]+)`\]")

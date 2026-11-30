@@ -37,6 +37,8 @@
 
 ## 同花顺金融数据能力
 
+- 推荐路径：REST API · 历史热榜。
+
 唯一金融数据源：同花顺金融数据 API。官方接口聚合：llms-full.txt。
 
 - `GET /api/a-share/special-data/hot-stock-list-history`

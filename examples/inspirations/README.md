@@ -1,8 +1,8 @@
 # 灵感
 
-复制一段 Prompt，就能让安装了 `hithink-finance` Skill 的 Agent 生成第一张金融看板。无需克隆本仓库，也无需先写设计文档。
+复制一段 Prompt，就能让安装了 `hithink-finance` Skill 的 Agent 生成金融看板或互动应用。
 
-每个灵感都以真实能力为边界，默认产出可离线打开的单文件 HTML：样式、数据、SVG 图表和交互全部内联，不依赖 CDN 或运行时接口。截图与示例 HTML 只展示一种可能效果，不是模板。
+每个示例都可下载为单文件 HTML，在浏览器中离线打开。第 17–33 项内置固定数据快照，包含 14 个看板和 3 个互动应用。
 
 ## 使用方法
 
@@ -28,8 +28,25 @@
 | 14 | [时间序列动量回测台](14-time-series-momentum/README.md) | REST API · 指数日 K | 把资产 Active/Inactive、现金状态与组合表现放进同一状态机。 |
 | 15 | [短期反转回测实验室](15-short-term-reversal/README.md) | Parquet · 横截面回测 | 用分组、Rank IC、市场状态和成本检验短期反转证据。 |
 | 16 | [龙虎榜资金流向拓扑台](16-dragon-tiger-capital-flow/README.md) | REST API · 龙虎榜 | 把跨交易日龙虎榜净额聚合为概念轨迹，并穿透到机构、游资和股票。 |
+| 17 | [市场全景复盘](17-market-review/README.md) | CLI · A 股行情与涨跌停 | 从宽基指数、全市场涨跌分布和行业表现回看一个交易日。 |
+| 18 | [板块轮动地图](18-sector-rotation-map/README.md) | CLI · 行业指数与成分股 | 对比行业强弱、涨跌扩散和排名变化，展开查看成分股。 |
+| 19 | [半导体成交梯队](19-semiconductor-liquidity/README.md) | CLI · 行业成分与个股行情 | 按成交额观察半导体成分股梯队，并对比涨跌表现。 |
+| 20 | [异动与盘中笔记](20-intraday-pulse/README.md) | CLI · 个股异动与热股榜 | 按名称或代码查找盘中异动，查看异动类型、原因和观察笔记。 |
+| 21 | [严重异动监控档案](21-abnormal-moves-archive/README.md) | CLI · 严重异动与个股行情 | 按股票和日期归档严重异动，联动查看近期价格表现。 |
+| 22 | [题材与资讯证据台](22-topic-news-evidence/README.md) | CLI · 涨停原因与资讯 | 把题材、相关股票和资讯放在同一页核对。 |
+| 23 | [ETF 趋势筛选台](23-etf-trend-screen/README.md) | CLI · ETF 行情 | 用区间收益、趋势和成交活跃度筛选 ETF，再看走势详情。 |
+| 24 | [手绘形态检索](24-hand-drawn-pattern/README.md) | CLI · A 股历史日线 | 画出目标曲线，在历史日线里查找相似片段。 |
+| 25 | [自选多股同屏](25-watchlist-multi-chart/README.md) | CLI · A 股行情 | 搜索并添加股票，同屏比较多只自选股的行情和日线。 |
+| 26 | [分型与价格结构](26-price-structure/README.md) | CLI · A 股历史日线 | 在日线中定位顶底分型和价格重叠区间。 |
+| 27 | [期货强弱分布](27-futures-strength-distribution/README.md) | CLI · 期货行情 | 比较期货各品种与板块的涨跌和强弱分布。 |
+| 28 | [期货多窗口共振](28-futures-window-resonance/README.md) | CLI · 期货历史日线 | 对照不同时间窗口的期货品种强弱和排名一致性。 |
+| 29 | [农产品价量与基差](29-agricultural-price-basis/README.md) | CLI · 期货行情与基差 | 联动查看农产品主力合约的日线、当日成交额和官方基差。 |
+| 30 | [国内黄金联动研究](30-domestic-gold-linkage/README.md) | CLI · 期货、ETF 与股票 | 对比沪金与沪银走势和金银比，并查看黄金 ETF 日线与贵金属行业成分股。 |
+| 31 | [愤怒的小牛](31-angry-bulls/README.md) | CLI · A 股行情 | 用行情快照生成关卡，通过拖拽发射挑战目标。 |
+| 32 | [持仓保卫战](32-portfolio-defense/README.md) | CLI · A 股历史日线 | 在塔防关卡中体验仓位、风险分散和市场波动。 |
+| 33 | [自选股价量擂台](33-watchlist-price-volume-arena/README.md) | CLI · A 股行情 | 从自选股中挑选三张卡牌，用涨跌幅、振幅和成交额换算属性并完成对战。 |
 
-> 第 6 项需要平台登录态、全市场 dump 权限和本地 DuckDB，属于进阶灵感；其余场景都面向快速上手。任何榜单、行情和分析结果均不构成投资建议。
+> 第 6 项需要平台登录态、全市场数据下载权限和本地 DuckDB。示例中的榜单、行情和分析结果仅供数据观察与研究。
 
 <!-- INSPIRATIONS:START -->
 ## 1. 单股行情与趋势速览
@@ -44,20 +61,20 @@
 <p><strong>CLI</strong> · <a href="01-stock-overview/README.md">查看完整说明</a> · <a href="01-stock-overview/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，为“同花顺”生成一张“单股行情与趋势速览”看板；不假设本地存在任何项目仓库。
+<pre><code>请使用已安装的 `hithink-finance` Skill，为"同花顺"生成一张"单股行情与趋势速览"看板；不假设本地存在任何项目仓库。
 
 ### 数据任务
 
 1. 按 Skill 规则复用统一 API Key，优先使用 `hithink-finance` CLI；先查看 `capabilities --format json`，再按需查看 `schema symbol.search`、`schema market.snapshot` 和 `schema market.history`。
-2. 用 `symbol search` 将“同花顺”消歧为唯一 A 股 `thscode`，再获取最新行情和最近约 250 个交易日的前复权日 K。
+2. 用 `symbol search` 将"同花顺"消歧为唯一 A 股 `thscode`，再获取最新行情和最近约 250 个交易日的前复权日 K。
 3. 计算区间涨跌幅、MA20/MA60/MA120、近 60 日最大回撤和 20 日平均成交额。原始长序列写入临时文件，不要粘贴到对话。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `stock-overview.html` 并在完成后打开预览。
 - 必须是可离线打开的单文件 HTML：CSS、图表、数据和 JavaScript 全部内联，不使用 CDN、框架、网络字体或运行时请求。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
 - 历史数据包含 OHLC 时优先展示 K 线，并联动成交量和均线；支持悬停十字光标与日期价格详情，以及滚轮缩放、拖拽平移、窗口切换或等价的区间探索。交互需兼顾窄屏和键盘操作。
-- 标明标的代码、数据时间、前复权口径、数据源和“非投资建议”。不得写入 API Key，不得用模拟数据填补失败项；失败时在页面中如实说明。</code></pre>
+- 标明标的代码、数据时间、前复权口径、数据源和"非投资建议"。不得写入 API Key，不得用模拟数据填补失败项；失败时在页面中如实说明。</code></pre>
 </details>
 </td>
 </tr>
@@ -75,20 +92,20 @@
 <p><strong>REST API</strong> · <a href="02-financial-health/README.md">查看完整说明</a> · <a href="02-financial-health/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，通过 REST API 为“同花顺”生成一张“单股财务体检”看板；不假设本地存在项目仓库、CLI 或 Python SDK。
+<pre><code>请使用已安装的 `hithink-finance` Skill，通过 REST API 为"同花顺"生成一张"单股财务体检"看板；不假设本地存在项目仓库、CLI 或 Python SDK。
 
 ### 数据任务
 
-1. 按 Skill 的统一凭据规则安全读取 API Key，调用 `GET /api/meta/tickers/search` 将“同花顺”消歧为唯一 A 股 `thscode`；请求头使用 `X-api-key`，不得回显凭据。
+1. 按 Skill 的统一凭据规则安全读取 API Key，调用 `GET /api/meta/tickers/search` 将"同花顺"消歧为唯一 A 股 `thscode`；请求头使用 `X-api-key`，不得回显凭据。
 2. 分别调用利润表、资产负债表和现金流量表端点，读取最近 8 期 `quarterly` 数据；按 `period_end_ms` 对齐三表，并根据最新报告期调用财务指标端点。
 3. 围绕增长、盈利、现金流和杠杆做事实性归纳。`null` 保持缺失，不补零；不要混淆单季值、累计值或不同报告期，也不要编造估值、行业均值和评分。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `financial-health.html` 并打开预览。
 - 产物必须是无外部依赖、无运行时请求的单文件 HTML，内联 CSS、图表、数据和 JavaScript。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
 - 展示核心财务数值、同期对比、可切换的收入/利润/现金流序列，以及报告期和字段口径说明；图表支持悬停查看报告期详情，页面需适配手机宽度和键盘操作。
-- 标明数据源、报告期、币种和“非投资建议”。原始响应只落到临时目录，不写入 HTML；API Key 不得进入文件、日志或对话。</code></pre>
+- 标明数据源、报告期、币种和"非投资建议"。原始响应只落到临时目录，不写入 HTML；API Key 不得进入文件、日志或对话。</code></pre>
 </details>
 </td>
 </tr>
@@ -106,21 +123,21 @@
 <p><strong>MCP（CLI/API 可回退）</strong> · <a href="03-index-constituents/README.md">查看完整说明</a> · <a href="03-index-constituents/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，为“机器人概念”生成一张“同花顺概念板块联动”看板；不假设本地存在项目仓库。
+<pre><code>请使用已安装的 `hithink-finance` Skill，为"机器人概念"生成一张"同花顺概念板块联动"看板；不假设本地存在项目仓库。
 
 ### 数据任务
 
-1. 若当前 Agent 已连接托管 MCP，只检查并调用本任务需要的 `hithink-finance-a-share-index` 服务：使用目录工具筛选 `cn_concept`，确认“机器人概念”的唯一 `thscode`，再获取当前成分股和最近约 120 个自然日的指数日线。不要探测无关 MCP 服务。
+1. 若当前 Agent 已连接托管 MCP，只检查并调用本任务需要的 `hithink-finance-a-share-index` 服务：使用目录工具筛选 `cn_concept`，确认"机器人概念"的唯一 `thscode`，再获取当前成分股和最近约 120 个自然日的指数日线。不要探测无关 MCP 服务。
 2. 若 MCP 未连接，使用 Skill 给出的等价 CLI 或 REST 路径完成同一任务；核心功能不得依赖某个特定 Agent 框架。
 3. 完整目录和成分股列表落到临时文件，只把页面所需的摘要和有限条目嵌入产物。计算区间涨跌、近 20 日波动和成分数量；指数没有复权概念。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `index-constituents.html` 并打开预览。
 - 必须是无外部依赖的单文件 HTML，内联 CSS、图表、数据和 JavaScript。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
 - 指数历史包含 OHLC 时可展示支持悬停详情、缩放和平移的 K 线或其他合适图表；同时提供指数窗口切换和成分股名称/代码搜索，并适配窄屏和键盘操作。
-- 指数走势与成分关系分开展示，明确“当前成分不代表历史成分，指数涨跌也不证明单只股票的概念相关度”。
-- 标明指数代码、数据日期、接入方式、数据源和“非投资建议”；不得使用模拟数据或泄露 API Key。</code></pre>
+- 指数走势与成分关系分开展示，明确"当前成分不代表历史成分，指数涨跌也不证明单只股票的概念相关度"。
+- 标明指数代码、数据日期、接入方式、数据源和"非投资建议"；不得使用模拟数据或泄露 API Key。</code></pre>
 </details>
 </td>
 </tr>
@@ -138,7 +155,7 @@
 <p><strong>CLI</strong> · <a href="04-limit-up-market/README.md">查看完整说明</a> · <a href="04-limit-up-market/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“涨停池与连板天梯”看板；不假设本地存在项目仓库。
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"涨停池与连板天梯"看板；不假设本地存在项目仓库。
 
 ### 数据任务
 
@@ -146,13 +163,13 @@
 2. 获取最新可用涨停池，按连板天数降序、合理页大小取数；再获取接口固定的近 30 个交易日连板天梯。完整结果写入临时文件，不在对话中展开。
 3. 统计涨停数量、最高连板、各连板层级数量、封单额较高的代表股票，以及近 30 日最高板高度变化。原因字段只使用接口返回值，不自行扩写。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `limit-up-market.html` 并打开预览。
 - 必须是无外部依赖的单文件 HTML，内联 CSS、图表、数据和 JavaScript。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
-- 支持“今日涨停池/30 日天梯”切换与连板层级筛选；天梯或矩阵可悬停查看交易日和梯队详情，列表可快速浏览涨停原因，并适配窄屏和键盘操作。
+- 支持"今日涨停池/30 日天梯"切换与连板层级筛选；天梯或矩阵可悬停查看交易日和梯队详情，列表可快速浏览涨停原因，并适配窄屏和键盘操作。
 - 明确涨停池与天梯的时间范围不同，非交易日空集属于正常结果。
-- 标明最新可用交易日、数据源和“非投资建议”；不得使用模拟数据、交易指令或泄露凭据。</code></pre>
+- 标明最新可用交易日、数据源和"非投资建议"；不得使用模拟数据、交易指令或泄露凭据。</code></pre>
 </details>
 </td>
 </tr>
@@ -170,7 +187,7 @@
 <p><strong>REST API</strong> · <a href="05-watchlist-anomalies/README.md">查看完整说明</a> · <a href="05-watchlist-anomalies/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，通过 REST API 为“同花顺、贵州茅台、平安银行”生成一张“自选股当日异动监控”看板；不假设本地存在项目仓库。
+<pre><code>请使用已安装的 `hithink-finance` Skill，通过 REST API 为"同花顺、贵州茅台、平安银行"生成一张"自选股当日异动监控"看板；不假设本地存在项目仓库。
 
 ### 数据任务
 
@@ -178,12 +195,12 @@
 2. 用 `GET /api/a-share/prices/snapshot` 批量获取行情，再用 `GET /api/a-share/special-data/anomaly-analysis-stock` 查询这些代码的当日异动原因。检查 HTTP 状态和业务信封 `code=0`。
 3. 按代码关联行情与异动记录。未返回异动只表示当前接口没有匹配记录，不能解释为股票没有任何市场事件。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `watchlist-anomalies.html` 并打开预览。
 - 必须是无外部依赖、无运行时请求的单文件 HTML。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
-- 支持按涨跌幅/成交额排序、搜索以及“仅看有异动”筛选；展示最新价、涨跌幅、日内区间、成交额和接口原因，点击标的可联动详情，空异动状态也要清晰可读。
-- 标明行情时间、today-only 边界、数据源和“非投资建议”。不得把 API Key 或完整原始响应写入产物。</code></pre>
+- 支持按涨跌幅/成交额排序、搜索以及"仅看有异动"筛选；展示最新价、涨跌幅、日内区间、成交额和接口原因，点击标的可联动详情，空异动状态也要清晰可读。
+- 标明行情时间、today-only 边界、数据源和"非投资建议"。不得把 API Key 或完整原始响应写入产物。</code></pre>
 </details>
 </td>
 </tr>
@@ -201,7 +218,7 @@
 <p><strong>CLI · 本地 DuckDB</strong> · <a href="06-marketdb-research/README.md">查看完整说明</a> · <a href="06-marketdb-research/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“本地全市场趋势研究”看板；不假设本地存在项目仓库或 Python SDK。这是进阶任务。
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"本地全市场趋势研究"看板；不假设本地存在项目仓库或 Python SDK。这是进阶任务。
 
 ### 数据任务
 
@@ -209,13 +226,13 @@
 2. 数据库可用时，用 `market panel --output` 将最近约 80 个交易日的前复权全市场面板导出到临时 Parquet；或用只读 SQL/`db export` 直接生成每只股票的 20 日涨跌幅、MA20/MA60、20 日平均成交额等横截面指标。
 3. 汇总市场上涨占比、强趋势数量、流动性分层和代表股票。全市场明细只落盘，不能写入对话；筛选结果不得表述为推荐。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `marketdb-research.html` 并打开预览。
 - 必须是无外部依赖的单文件 HTML，内联 CSS、图表、压缩后的必要摘要和 JavaScript。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
 - 使用散点、分布、热力图或其他适合横截面的可视化，支持悬停查看样本详情，并提供 20 日涨幅阈值、流动性或等价的联动筛选；适配窄屏和键盘操作。
 - 展示数据库最新日期、样本数、窗口、筛选规则和前复权口径，并明确本地数据新鲜度。
-- 标明本地数据源和“非投资建议”；不得嵌入全市场原始明细、数据库文件或任何凭据。</code></pre>
+- 标明本地数据源和"非投资建议"；不得嵌入全市场原始明细、数据库文件或任何凭据。</code></pre>
 </details>
 </td>
 </tr>
@@ -233,7 +250,7 @@
 <p><strong>CLI</strong> · <a href="07-market-heat-radar/README.md">查看完整说明</a> · <a href="07-market-heat-radar/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“市场热度与飙升雷达”看板；不假设本地存在项目仓库。
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"市场热度与飙升雷达"看板；不假设本地存在项目仓库。
 
 ### 数据任务
 
@@ -241,12 +258,12 @@
 2. 分别获取热股榜与飙升榜的 `day`、`hour` 数据；对热股榜前 3 名再查询近 30 日排名趋势。榜单完整响应落到临时文件。
 3. 比较榜单重合度、热度、排名变化和趋势方向。热股榜与飙升榜含义不同，不要混成单一评分，也不要把排名变化解释成确定性买卖信号。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `market-heat-radar.html` 并打开预览。
 - 必须是无外部依赖、无运行时请求的单文件 HTML。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
 - 支持热股/飙升与 24 小时/小时四种视图切换，并展示代表股票的近 30 日排名轨迹；排名图支持悬停详情和区间探索，排名、热度与趋势方向在窄屏下仍清晰可操作。
-- 标明榜单时间、统计周期、数据源、数据延迟边界和“非投资建议”；不得使用模拟数据或泄露凭据。</code></pre>
+- 标明榜单时间、统计周期、数据源、数据延迟边界和"非投资建议"；不得使用模拟数据或泄露凭据。</code></pre>
 </details>
 </td>
 </tr>
@@ -264,7 +281,7 @@
 <p><strong>REST API</strong> · <a href="08-dragon-tiger-watch/README.md">查看完整说明</a> · <a href="08-dragon-tiger-watch/example.html">打开单文件 HTML</a></p>
 <details>
 <summary><strong>复制完整 Prompt</strong></summary>
-<pre><code>请使用已安装的 `hithink-finance` Skill，通过 REST API 生成一张“龙虎榜机构与游资观察”看板；不假设本地存在项目仓库。
+<pre><code>请使用已安装的 `hithink-finance` Skill，通过 REST API 生成一张"龙虎榜机构与游资观察"看板；不假设本地存在项目仓库。
 
 ### 数据任务
 
@@ -272,19 +289,30 @@
 2. 检查 HTTP 状态与业务信封 `code=0`。按 `trade_date` 对齐三类结果，完整响应只写入临时文件。
 3. 汇总股票数量、买卖总额、净额、机构净额、游资净额和活跃游资席位；保留正负号与原始口径，不把上榜或净买入扩写成推荐。
 
-### 看板产物
+### 页面产物
 
 - 直接生成当前目录下的 `dragon-tiger-watch.html` 并打开预览。
 - 必须是无外部依赖、无运行时请求的单文件 HTML。页面应具备现代金融数据产品的专业感和清晰信息层级，具体布局、配色和视觉风格自由发挥。
 - 支持全部榜/机构榜/游资榜切换，并可按净额、机构净额或游资净额排序；使用双向金额条或其他合适图形表达流入流出，点击股票或席位可联动有限数量的代表记录，并适配窄屏和键盘操作。
-- 标明实际交易日、数据源、榜单口径和“非投资建议”；不得写入 API Key、完整原始响应或交易指令。</code></pre>
+- 标明实际交易日、数据源、榜单口径和"非投资建议"；不得写入 API Key、完整原始响应或交易指令。</code></pre>
 </details>
 </td>
 </tr>
 </table>
+
 ## 9. 行业强度作战矩阵
 
-<table><tr><td width="440" valign="top"><a href="09-industry-strength-rotation/example.html"><img src="09-industry-strength-rotation/preview.jpg" alt="行业强度作战矩阵" width="420"></a></td><td valign="top"><p>行业横截面强度、加速度与当前成分涨跌分布联动观察。</p><p><strong>REST API · 行业指数</strong> · <a href="09-industry-strength-rotation/README.md">查看完整说明</a> · <a href="09-industry-strength-rotation/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"行业强度作战矩阵"数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="09-industry-strength-rotation/example.html"><img src="09-industry-strength-rotation/preview.jpg" alt="行业强度作战矩阵" width="420"></a>
+</td>
+<td valign="top">
+<p>行业横截面强度、加速度与当前成分涨跌分布联动观察。</p>
+<p><strong>REST API · 行业指数</strong> · <a href="09-industry-strength-rotation/README.md">查看完整说明</a> · <a href="09-industry-strength-rotation/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“行业强度作战矩阵”数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
@@ -295,48 +323,90 @@
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre></details></td></tr></table>
+- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 10. 现金流质量稽核台
 
-<table><tr><td width="440" valign="top"><a href="10-cashflow-quality/example.html"><img src="10-cashflow-quality/preview.jpg" alt="现金流质量稽核台" width="420"></a></td><td valign="top"><p>按披露日审阅现金转化、自由现金流、应计与字段完整度。</p><p><strong>REST API · 财务报表</strong> · <a href="10-cashflow-quality/README.md">查看完整说明</a> · <a href="10-cashflow-quality/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"现金流质量稽核台"数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="10-cashflow-quality/example.html"><img src="10-cashflow-quality/preview.jpg" alt="现金流质量稽核台" width="420"></a>
+</td>
+<td valign="top">
+<p>按披露日审阅现金转化、自由现金流、应计与字段完整度。</p>
+<p><strong>REST API · 财务报表</strong> · <a href="10-cashflow-quality/README.md">查看完整说明</a> · <a href="10-cashflow-quality/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“现金流质量稽核台”数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
-1. 使用代码表明确限定最多 20 只股票的观察池；财务报表端点均为单只股票请求，不把代码表误当成批量财务接口。调用三张报表时传 `period=annual&limit=5`，按 `period_end_ms` 对齐报告期，并以 `report_date_ms` 控制披露时点。
+1. 使用代码表明确限定最多 20 只股票的观察池；财务报表端点均为单只股票请求，不把代码表误当成批量财务接口。调用三张报表时传 `period=annual&amp;limit=5`，按 `period_end_ms` 对齐报告期，并以 `report_date_ms` 控制披露时点。
 2. 仅使用已提供字段计算：现金转化率=`act_cash_flow_net/net_profit`，自由现金流率=`(act_cash_flow_net-pay_fixed_assets_etc_cash)/operating_income`，应计利润率=`(net_profit-act_cash_flow_net)/assets_total`，应收压力=`accounts_receivable/operating_income`，净现金比例=`(cash-total_debt)/assets_total`；分母为0或缺失时留空。
 3. 生成公司筛查表、利润—经营现金流桥、5年现金证据和字段完整度审计。
 
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre></details></td></tr></table>
+- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 11. 热榜—股价关系观察台
 
-<table><tr><td width="440" valign="top"><a href="11-attention-price-resonance/example.html"><img src="11-attention-price-resonance/preview.jpg" alt="热榜—股价关系观察台" width="420"></a></td><td valign="top"><p>在同一交易日轴上观察热榜原始名次与股价、沪深300的同期关系。</p><p><strong>REST API · 历史热榜</strong> · <a href="11-attention-price-resonance/README.md">查看完整说明</a> · <a href="11-attention-price-resonance/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"热榜—股价关系观察台"数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="11-attention-price-resonance/example.html"><img src="11-attention-price-resonance/preview.jpg" alt="热榜—股价关系观察台" width="420"></a>
+</td>
+<td valign="top">
+<p>在同一交易日轴上观察热榜原始名次与股价、沪深300之间的同期关系。</p>
+<p><strong>REST API · 历史热榜</strong> · <a href="11-attention-price-resonance/README.md">查看完整说明</a> · <a href="11-attention-price-resonance/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“热榜—股价关系观察台”数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
 1. 将个股热榜排名、股票前复权日 K 与沪深300按同一交易日历对齐。
 2. 默认展示所选股票的排名—价格双轨，排名纵轴反转并保留原始名次；下轨展示股票与基准的指数化价格。
-3. 用逐日散点展示"昨日排名－今日排名"与当日相对收益，显示同期 Spearman 相关、样本数和跃升事件。
+3. 用逐日散点展示“昨日排名－今日排名”与当日相对收益，显示同期 Spearman 相关、样本数和跃升事件。
 4. 明确 Top30 历史榜与个股完整排名走势的差异；日榜不与小时榜价格混用。
 
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre></details></td></tr></table>
+- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 12. 涨停情绪市场脉冲屏
 
-<table><tr><td width="440" valign="top"><a href="12-limitup-sentiment-timing/example.html"><img src="12-limitup-sentiment-timing/preview.jpg" alt="涨停情绪市场脉冲屏" width="420"></a></td><td valign="top"><p>同步观察涨停、连板梯队、封单留存和涨停原因分布。</p><p><strong>REST API · 涨停数据</strong> · <a href="12-limitup-sentiment-timing/README.md">查看完整说明</a> · <a href="12-limitup-sentiment-timing/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"涨停情绪市场脉冲屏"数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="12-limitup-sentiment-timing/example.html"><img src="12-limitup-sentiment-timing/preview.jpg" alt="涨停情绪市场脉冲屏" width="420"></a>
+</td>
+<td valign="top">
+<p>同步观察涨停、连板梯队、封单留存和涨停原因分布。</p>
+<p><strong>REST API · 涨停数据</strong> · <a href="12-limitup-sentiment-timing/README.md">查看完整说明</a> · <a href="12-limitup-sentiment-timing/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“涨停情绪市场脉冲屏”数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
@@ -347,13 +417,27 @@
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre></details></td></tr></table>
+- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 13. 价格成交量突破回测台
 
-<table><tr><td width="440" valign="top"><a href="13-price-volume-breakout/example.html"><img src="13-price-volume-breakout/preview.jpg" alt="价格成交量突破回测台" width="420"></a></td><td valign="top"><p>解释突破如何形成、如何成交、为何退出，并完整评估表现。</p><p><strong>Parquet · 日 K 回测</strong> · <a href="13-price-volume-breakout/README.md">查看完整说明</a> · <a href="13-price-volume-breakout/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"价格成交量突破回测台"回测工作台。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="13-price-volume-breakout/example.html"><img src="13-price-volume-breakout/preview.jpg" alt="价格成交量突破回测台" width="420"></a>
+</td>
+<td valign="top">
+<p>解释突破如何形成、如何成交、为何退出，并完整评估表现。</p>
+<p><strong>Parquet · 日 K 回测</strong> · <a href="13-price-volume-breakout/README.md">查看完整说明</a> · <a href="13-price-volume-breakout/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“价格成交量突破回测台”回测工作台。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
@@ -365,13 +449,27 @@
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 参数修改需显示未应用状态；运行后输出收益、风险、风险调整、稳定性、交易成本和策略专属诊断。</code></pre></details></td></tr></table>
+- 参数修改需显示未应用状态；运行后输出收益、风险、风险调整、稳定性、交易成本和策略专属诊断。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 14. 时间序列动量回测台
 
-<table><tr><td width="440" valign="top"><a href="14-time-series-momentum/example.html"><img src="14-time-series-momentum/preview.jpg" alt="时间序列动量回测台" width="420"></a></td><td valign="top"><p>把资产 Active/Inactive、现金状态与组合表现放进同一状态机。</p><p><strong>REST API · 指数日 K</strong> · <a href="14-time-series-momentum/README.md">查看完整说明</a> · <a href="14-time-series-momentum/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"时间序列动量回测台"回测工作台。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="14-time-series-momentum/example.html"><img src="14-time-series-momentum/preview.jpg" alt="时间序列动量回测台" width="420"></a>
+</td>
+<td valign="top">
+<p>把资产 Active/Inactive、现金状态与组合表现放进同一状态机。</p>
+<p><strong>REST API · 指数日 K</strong> · <a href="14-time-series-momentum/README.md">查看完整说明</a> · <a href="14-time-series-momentum/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“时间序列动量回测台”回测工作台。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
@@ -383,13 +481,27 @@
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 参数修改需显示未应用状态；运行后输出收益、风险、风险调整、稳定性、交易成本和策略专属诊断。</code></pre></details></td></tr></table>
+- 参数修改需显示未应用状态；运行后输出收益、风险、风险调整、稳定性、交易成本和策略专属诊断。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 15. 短期反转回测实验室
 
-<table><tr><td width="440" valign="top"><a href="15-short-term-reversal/example.html"><img src="15-short-term-reversal/preview.jpg" alt="短期反转回测实验室" width="420"></a></td><td valign="top"><p>用分组、Rank IC、市场状态和成本检验短期反转证据。</p><p><strong>Parquet · 横截面回测</strong> · <a href="15-short-term-reversal/README.md">查看完整说明</a> · <a href="15-short-term-reversal/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"短期反转回测实验室"回测工作台。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="15-short-term-reversal/example.html"><img src="15-short-term-reversal/preview.jpg" alt="短期反转回测实验室" width="420"></a>
+</td>
+<td valign="top">
+<p>用分组、Rank IC、市场状态和成本检验短期反转证据。</p>
+<p><strong>Parquet · 横截面回测</strong> · <a href="15-short-term-reversal/README.md">查看完整说明</a> · <a href="15-short-term-reversal/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“短期反转回测实验室”回测工作台。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
@@ -401,13 +513,27 @@
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 参数修改需显示未应用状态；运行后输出收益、风险、风险调整、稳定性、交易成本和策略专属诊断。</code></pre></details></td></tr></table>
+- 参数修改需显示未应用状态；运行后输出收益、风险、风险调整、稳定性、交易成本和策略专属诊断。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
 ## 16. 龙虎榜资金流向拓扑台
 
-<table><tr><td width="440" valign="top"><a href="16-dragon-tiger-capital-flow/example.html"><img src="16-dragon-tiger-capital-flow/preview.jpg" alt="龙虎榜资金流向拓扑台" width="420"></a></td><td valign="top"><p>把跨交易日龙虎榜净额聚合为概念轨迹，并穿透到机构、游资和股票。</p><p><strong>REST API · 龙虎榜</strong> · <a href="16-dragon-tiger-capital-flow/README.md">查看完整说明</a> · <a href="16-dragon-tiger-capital-flow/example.html">打开单文件 HTML</a></p><details><summary><strong>复制完整 Prompt</strong></summary><pre><code>请使用已安装的 `hithink-finance` Skill，生成一张"龙虎榜资金流向拓扑台"数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="16-dragon-tiger-capital-flow/example.html"><img src="16-dragon-tiger-capital-flow/preview.jpg" alt="龙虎榜资金流向拓扑台" width="420"></a>
+</td>
+<td valign="top">
+<p>把跨交易日龙虎榜净额聚合为概念轨迹，并穿透到机构、游资和股票。</p>
+<p><strong>REST API · 龙虎榜</strong> · <a href="16-dragon-tiger-capital-flow/README.md">查看完整说明</a> · <a href="16-dragon-tiger-capital-flow/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 `hithink-finance` Skill，生成一张“龙虎榜资金流向拓扑台”数据观测看板。所有真实金融数据只能来自同花顺金融数据 API
 
 ### 数据任务
 
@@ -418,8 +544,385 @@
 ### 页面产物
 
 - 生成可离线打开的单文件 HTML，所有 CSS、图表、示例数据和 JavaScript 内联。
-- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和"非投资建议"。
+- 页面必须显著标注数据时间、模拟/真实模式、来源 endpoint、计算口径和“非投资建议”。
 - 不得把 API Key 写入浏览器；真实取数由本地服务读取环境变量中的 API Key。
-- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre></details></td></tr></table>
+- 页面定位为数据观察与视觉穿透，不添加组合评价或交易执行模块。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 
+## 17. 市场全景复盘
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="17-market-review/example.html"><img src="17-market-review/preview.jpg" alt="市场全景复盘" width="420"></a>
+</td>
+<td valign="top">
+<p>从宽基指数、全市场涨跌分布和行业表现回看一个交易日。</p>
+<p><strong>CLI · A 股行情与涨跌停</strong> · <a href="17-market-review/README.md">查看完整说明</a> · <a href="17-market-review/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「市场全景复盘」。
+
+以同一交易日的 A 股快照、宽基指数和涨跌停池做盘后复盘。展示涨跌家数、涨跌幅分布、成交额和领先行业，能下钻到代表个股，并标明快照时点与市场覆盖范围。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 18. 板块轮动地图
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="18-sector-rotation-map/example.html"><img src="18-sector-rotation-map/preview.jpg" alt="板块轮动地图" width="420"></a>
+</td>
+<td valign="top">
+<p>对比行业强弱、涨跌扩散和排名变化，展开查看成分股。</p>
+<p><strong>CLI · 行业指数与成分股</strong> · <a href="18-sector-rotation-map/README.md">查看完整说明</a> · <a href="18-sector-rotation-map/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「板块轮动地图」。
+
+对齐同一行业体系下的行业指数日线与当前成分股行情，按一致窗口比较强度、连涨和涨跌分布。支持筛选行业并查看成分明细，标明成分与行情日期。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 19. 半导体成交梯队
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="19-semiconductor-liquidity/example.html"><img src="19-semiconductor-liquidity/preview.jpg" alt="半导体成交梯队" width="420"></a>
+</td>
+<td valign="top">
+<p>按成交额观察半导体成分股梯队，并对比涨跌表现。</p>
+<p><strong>CLI · 行业成分与个股行情</strong> · <a href="19-semiconductor-liquidity/README.md">查看完整说明</a> · <a href="19-semiconductor-liquidity/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「半导体成交梯队」。
+
+用可核实的半导体指数成分和同一时点的股票快照，按成交额划分梯队。展示头部成交占比、涨跌分布及个股日线，注明分层口径和成分日期。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 20. 异动与盘中笔记
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="20-intraday-pulse/example.html"><img src="20-intraday-pulse/preview.jpg" alt="异动与盘中笔记" width="420"></a>
+</td>
+<td valign="top">
+<p>按名称或代码查找盘中异动，查看异动类型、原因和观察笔记。</p>
+<p><strong>CLI · 个股异动与热股榜</strong> · <a href="20-intraday-pulse/README.md">查看完整说明</a> · <a href="20-intraday-pulse/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「异动与盘中笔记」。
+
+拉取当日个股异动、小时热股榜、涨跌停池和行情快照，按上游顺序展示异动类型和原因，并标注数据时点。支持按股票名称或代码搜索，在同一页查看个股走势并记录观察笔记。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 21. 严重异动监控档案
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="21-abnormal-moves-archive/example.html"><img src="21-abnormal-moves-archive/preview.jpg" alt="严重异动监控档案" width="420"></a>
+</td>
+<td valign="top">
+<p>按股票和日期归档严重异动，联动查看近期价格表现。</p>
+<p><strong>CLI · 严重异动与个股行情</strong> · <a href="21-abnormal-moves-archive/README.md">查看完整说明</a> · <a href="21-abnormal-moves-archive/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「严重异动监控档案」。
+
+按股票和交易日组织可核实的严重异动记录，保留原因、触发区间及日期，支持从档案打开个股行情。区分事件记录时间和行情时点，注明缺数与统计范围。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 22. 题材与资讯证据台
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="22-topic-news-evidence/example.html"><img src="22-topic-news-evidence/preview.jpg" alt="题材与资讯证据台" width="420"></a>
+</td>
+<td valign="top">
+<p>把题材、相关股票和资讯放在同一页核对。</p>
+<p><strong>CLI · 涨停原因与资讯</strong> · <a href="22-topic-news-evidence/README.md">查看完整说明</a> · <a href="22-topic-news-evidence/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「题材与资讯证据台」。
+
+把涨停原因、题材相关股票、资讯标题和发布时间按明确规则归组。点击题材查看证据和个股行情，标明原文来源和筛选范围。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 23. ETF 趋势筛选台
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="23-etf-trend-screen/example.html"><img src="23-etf-trend-screen/preview.jpg" alt="ETF 趋势筛选台" width="420"></a>
+</td>
+<td valign="top">
+<p>用区间收益、趋势和成交活跃度筛选 ETF，再看走势详情。</p>
+<p><strong>CLI · ETF 行情</strong> · <a href="23-etf-trend-screen/README.md">查看完整说明</a> · <a href="23-etf-trend-screen/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「ETF 趋势筛选台」。
+
+用 ETF 快照与日线生成筛选表，支持切换观察窗口、最低成交额和趋势条件。展示 ETF 收益、均线与成交额，缺少完整窗口时标明数据覆盖。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 24. 手绘形态检索
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="24-hand-drawn-pattern/example.html"><img src="24-hand-drawn-pattern/preview.jpg" alt="手绘形态检索" width="420"></a>
+</td>
+<td valign="top">
+<p>画出目标曲线，在历史日线里查找相似片段。</p>
+<p><strong>CLI · A 股历史日线</strong> · <a href="24-hand-drawn-pattern/README.md">查看完整说明</a> · <a href="24-hand-drawn-pattern/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「手绘形态检索」。
+
+提供手绘曲线和 20、40、60 个交易日窗口。对手绘曲线和候选日线片段进行归一化，列出相似度、标的和命中日期，并联动显示片段与完整走势。说明样本范围和匹配方法。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 25. 自选多股同屏
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="25-watchlist-multi-chart/example.html"><img src="25-watchlist-multi-chart/preview.jpg" alt="自选多股同屏" width="420"></a>
+</td>
+<td valign="top">
+<p>搜索并添加股票，同屏比较多只自选股的行情和日线。</p>
+<p><strong>CLI · A 股行情</strong> · <a href="25-watchlist-multi-chart/README.md">查看完整说明</a> · <a href="25-watchlist-multi-chart/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「自选多股同屏」。
+
+支持按名称或代码添加、移除自选股，用同一日期窗口并排展示最新报价、日线和成交量。标出数据日期、行情覆盖和没有历史日线的标的。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 26. 分型与价格结构
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="26-price-structure/example.html"><img src="26-price-structure/preview.jpg" alt="分型与价格结构" width="420"></a>
+</td>
+<td valign="top">
+<p>在日线中定位顶底分型和价格重叠区间。</p>
+<p><strong>CLI · A 股历史日线</strong> · <a href="26-price-structure/README.md">查看完整说明</a> · <a href="26-price-structure/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「分型与价格结构」。
+
+对选定股票的日线提取顶底分型，按明示规则组织波段与价格重叠区间。支持切换标的，标出已确认位置及其使用的历史窗口。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 27. 期货强弱分布
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="27-futures-strength-distribution/example.html"><img src="27-futures-strength-distribution/preview.jpg" alt="期货强弱分布" width="420"></a>
+</td>
+<td valign="top">
+<p>比较期货各品种与板块的涨跌和强弱分布。</p>
+<p><strong>CLI · 期货行情</strong> · <a href="27-futures-strength-distribution/README.md">查看完整说明</a> · <a href="27-futures-strength-distribution/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「期货强弱分布」。
+
+按品种和板块归类可用期货日线，按同一交易日与计算窗口展示涨跌和强弱分布。支持筛选板块并查看品种日线，注明合约选择规则与覆盖范围。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 28. 期货多窗口共振
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="28-futures-window-resonance/example.html"><img src="28-futures-window-resonance/preview.jpg" alt="期货多窗口共振" width="420"></a>
+</td>
+<td valign="top">
+<p>对照不同时间窗口的期货品种强弱和排名一致性。</p>
+<p><strong>CLI · 期货历史日线</strong> · <a href="28-futures-window-resonance/README.md">查看完整说明</a> · <a href="28-futures-window-resonance/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「期货多窗口共振」。
+
+对齐期货品种的日线交易日，计算多个窗口的收益和排名。通过热力图和排名表定位方向一致或分歧的品种，展开查看合约走势并列出窗口口径。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 29. 农产品价量与基差
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="29-agricultural-price-basis/example.html"><img src="29-agricultural-price-basis/preview.jpg" alt="农产品价量与基差" width="420"></a>
+</td>
+<td valign="top">
+<p>联动查看农产品主力合约的日线、当日成交额和官方基差。</p>
+<p><strong>CLI · 期货行情与基差</strong> · <a href="29-agricultural-price-basis/README.md">查看完整说明</a> · <a href="29-agricultural-price-basis/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「农产品价量与基差」。
+
+按品种切换农产品主力合约，展示日线、当日成交额和默认参考地的官方基差。分别标明期货行情时点、现货日期、参考地和计量单位，缺少基差时留空。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 30. 国内黄金联动研究
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="30-domestic-gold-linkage/example.html"><img src="30-domestic-gold-linkage/preview.jpg" alt="国内黄金联动研究" width="420"></a>
+</td>
+<td valign="top">
+<p>对比沪金与沪银走势和金银比，并查看黄金 ETF 日线与贵金属行业成分股。</p>
+<p><strong>CLI · 期货、ETF 与股票</strong> · <a href="30-domestic-gold-linkage/README.md">查看完整说明</a> · <a href="30-domestic-gold-linkage/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一张看板，命名为「国内黄金联动研究」。
+
+按共同交易日对齐沪金、沪银主力日线，统一报价单位后计算金银比，并展示两者的归一化走势。另列黄金 ETF 日线和贵金属行业成分股快照，标明合约、行情日期及数据覆盖范围。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 31. 愤怒的小牛
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="31-angry-bulls/example.html"><img src="31-angry-bulls/preview.jpg" alt="愤怒的小牛" width="420"></a>
+</td>
+<td valign="top">
+<p>用行情快照生成关卡，通过拖拽发射挑战目标。</p>
+<p><strong>CLI · A 股行情</strong> · <a href="31-angry-bulls/README.md">查看完整说明</a> · <a href="31-angry-bulls/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一个互动应用，命名为「愤怒的小牛」。
+
+用 A 股行情快照生成可玩的物理闯关应用，用涨跌幅决定塔的颜色，用振幅决定塔的高度。给出操作提示、计分和重玩入口，标明快照时点。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 32. 持仓保卫战
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="32-portfolio-defense/example.html"><img src="32-portfolio-defense/preview.jpg" alt="持仓保卫战" width="420"></a>
+</td>
+<td valign="top">
+<p>在塔防关卡中体验仓位、风险分散和市场波动。</p>
+<p><strong>CLI · A 股历史日线</strong> · <a href="32-portfolio-defense/README.md">查看完整说明</a> · <a href="32-portfolio-defense/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一个互动应用，命名为「持仓保卫战」。
+
+用一组选定股票的历史行情设计塔防教学关卡，说明价格波动如何映射为关卡事件。提供选关、部署、暂停和结算，并把游戏得分与真实证券收益分开呈现。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
+
+## 33. 自选股价量擂台
+
+<table>
+<tr>
+<td width="440" valign="top">
+<a href="33-watchlist-price-volume-arena/example.html"><img src="33-watchlist-price-volume-arena/preview.jpg" alt="自选股价量擂台" width="420"></a>
+</td>
+<td valign="top">
+<p>从自选股中挑选三张卡牌，用涨跌幅、振幅和成交额换算属性并完成对战。</p>
+<p><strong>CLI · A 股行情</strong> · <a href="33-watchlist-price-volume-arena/README.md">查看完整说明</a> · <a href="33-watchlist-price-volume-arena/example.html">打开单文件 HTML</a></p>
+<details>
+<summary><strong>复制完整 Prompt</strong></summary>
+<pre><code>请使用已安装的 hithink-finance Skill 和 CLI，制作一个互动应用，命名为「自选股价量擂台」。
+
+从同一时点的自选股行情生成卡池，支持选择三只股票组成卡组。把涨跌幅、振幅和成交额分别映射为攻击、护盾和能量，展示属性计算规则和对战结果，并标明行情时点。
+
+将数据、样式和脚本内联到一个可离线打开的 HTML 文件。标明数据来源、日期和覆盖范围，明确标注缺失项。</code></pre>
+</details>
+</td>
+</tr>
+</table>
 <!-- INSPIRATIONS:END -->
