@@ -18,6 +18,12 @@ function requireDirectory(directory) {
   }
 }
 
+function templateSummary(id, item) {
+  const { title, description, category, prompt, previewUrl, imageUrl, dataMode, samplePeriod, sourceUrl, route, applicable, requirement } = item;
+  return Object.fromEntries(Object.entries({ id, title, description, category, prompt, previewUrl,
+    imageUrl, dataMode, samplePeriod, sourceUrl, route, applicable, requirement }).filter(([, value]) => value !== undefined));
+}
+
 export function createWorkbench({ cli, profileDirectory, userHome, signal, templates = [],
   getTemplateHtml = () => undefined, getTemplateSample = () => undefined }) {
   const validateBinding = createSchemaValidator(cli, signal);
@@ -35,8 +41,9 @@ export function createWorkbench({ cli, profileDirectory, userHome, signal, templ
         if (callSignal.aborted) throw cancelled();
         return { ok: true, ...await run() };
       } catch (error) {
-        const safe = callSignal.aborted ? cancelled() : error instanceof FinanceError
-          ? error : pageError('STORAGE_ERROR', '无法读取或保存工作台页面，请检查本机存储后重试。');
+        let safe = error;
+        if (callSignal.aborted) safe = cancelled();
+        else if (!(error instanceof FinanceError)) safe = pageError('STORAGE_ERROR', '无法读取或保存工作台页面，请检查本机存储后重试。');
         return { ok: false, error: publicError(safe) };
       }
     })();
@@ -44,16 +51,27 @@ export function createWorkbench({ cli, profileDirectory, userHome, signal, templ
     return operation.finally(() => pending.delete(operation));
   }
 
+  async function readPageChunk(input, callSignal) {
+    const offset = input.offset ?? 0;
+    if (offset > 0) requireDirectory(input.expectedDirectory);
+    const { id, title, revision, directory, file, html } = await store.get(input.id, callSignal, input.expectedDirectory);
+    if ((offset !== 0 || input.revision !== undefined) && input.revision !== revision) {
+      throw pageError('CONFLICT', '请使用当前看板版本读取 HTML。');
+    }
+    const splitsCharacter = (index) => /[\udc00-\udfff]/u.test(html[index] ?? '');
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > html.length || splitsCharacter(offset)) {
+      throw pageError('INVALID_OFFSET', '请使用上一次读取返回的续读位置。');
+    }
+    let end = Math.min(offset + maxToolHtmlChars, html.length);
+    if (splitsCharacter(end)) end -= 1;
+    return { data: { id, title, revision, directory, file, html: html.slice(offset, end),
+      ...(end < html.length ? { nextOffset: end } : {}) } };
+  }
+
   function templateItem(id) {
     const found = library.get(id);
     if (!found) throw pageError('TEMPLATE_NOT_FOUND', '找不到此工作台模板。');
     return found;
-  }
-
-  function templateSummary(id, item) {
-    const { title, description, category, prompt, previewUrl, imageUrl, dataMode, samplePeriod, sourceUrl, route, applicable, requirement } = item;
-    return Object.fromEntries(Object.entries({ id, title, description, category, prompt, previewUrl,
-      imageUrl, dataMode, samplePeriod, sourceUrl, route, applicable, requirement }).filter(([, value]) => value !== undefined));
   }
 
   async function templateDocument(id) {
@@ -169,22 +187,7 @@ export function createWorkbench({ cli, profileDirectory, userHome, signal, templ
           return { data: { directory, pages: matches.slice(0, maxToolBoards).map(({ id, title, revision, updatedAt }) =>
             ({ id, title, revision, updatedAt })), truncated: matches.length > maxToolBoards } };
         }
-        if (action === 'get') {
-          const offset = input.offset ?? 0;
-          if (offset > 0) requireDirectory(input.expectedDirectory);
-          const { id, title, revision, directory, file, html } = await store.get(input.id, callSignal, input.expectedDirectory);
-          if ((offset !== 0 || input.revision !== undefined) && input.revision !== revision) {
-            throw pageError('CONFLICT', '请使用当前看板版本读取 HTML。');
-          }
-          const splitsCharacter = (index) => /[\udc00-\udfff]/u.test(html[index] ?? '');
-          if (!Number.isSafeInteger(offset) || offset < 0 || offset > html.length || splitsCharacter(offset)) {
-            throw pageError('INVALID_OFFSET', '请使用上一次读取返回的续读位置。');
-          }
-          let end = Math.min(offset + maxToolHtmlChars, html.length);
-          if (splitsCharacter(end)) end -= 1;
-          return { data: { id, title, revision, directory, file, html: html.slice(offset, end),
-            ...(end < html.length ? { nextOffset: end } : {}) } };
-        }
+        if (action === 'get') return readPageChunk(input, callSignal);
         if (action !== 'save') throw pageError('INVALID_ACTION', '请选择保存、查找或读取看板。');
         if ((input.id === undefined) !== (input.revision === undefined)) {
           throw pageError('INVALID_REVISION', '更新看板时请同时提供现有看板的 ID 和版本。');
@@ -204,7 +207,7 @@ export function createWorkbench({ cli, profileDirectory, userHome, signal, templ
         return { data: { id, title, revision, directory, file } };
       }, callSignal);
     },
-    close: () => Promise.allSettled([...pending]),
+    close: () => Promise.allSettled(pending),
   };
 }
 

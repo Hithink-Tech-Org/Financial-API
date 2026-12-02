@@ -7,8 +7,9 @@ export async function authenticatedFetch(
   init: RequestInit,
   auth: AuthSession,
   fetcher: typeof fetch = globalThis.fetch,
-  refreshBudget = { used: false },
+  refreshBudget?: { used: boolean },
 ): Promise<Response> {
+  const budget = refreshBudget ?? { used: false };
   if (
     auth.method === 'oauth' &&
     (url.protocol !== 'https:' ||
@@ -34,7 +35,7 @@ export async function authenticatedFetch(
   const response = await fetcher(url, { ...init, headers, redirect: 'error' });
   if (
     auth.method !== 'oauth' ||
-    refreshBudget.used ||
+    budget.used ||
     !response.ok ||
     (init.method !== undefined && init.method !== 'GET')
   )
@@ -46,7 +47,7 @@ export async function authenticatedFetch(
     return response;
   }
   if (code !== 2001) return response;
-  refreshBudget.used = true;
+  budget.used = true;
   const refreshed = await auth.refresh(token);
   headers.set('authorization', `Bearer ${refreshed}`);
   await response.body?.cancel();

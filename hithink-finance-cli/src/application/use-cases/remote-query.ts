@@ -105,7 +105,7 @@ function mergeWindowData(values: unknown[]): unknown {
     return JSON.stringify(item);
   });
   // 保留最后一个响应中的元数据字段
-  return { ...(objects[objects.length - 1] ?? {}), item: mergedItems };
+  return { ...objects.at(-1), item: mergedItems };
 }
 
 /**

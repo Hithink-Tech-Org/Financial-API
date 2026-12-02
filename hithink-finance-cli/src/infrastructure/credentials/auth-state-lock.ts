@@ -1,6 +1,7 @@
 import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { DatabaseSync } from 'node:sqlite';
 import { assertAuthRuntime, authError, type AuthPaths } from './auth-paths.js';
 import {
   ensureAuthDirectory,
@@ -25,12 +26,7 @@ export async function withAuthLock<T>(
   }
 }
 
-async function lockedAction<T>(
-  paths: AuthPaths,
-  action: () => Promise<T>,
-  budgetMs: number,
-): Promise<T> {
-  assertAuthRuntime();
+async function prepareStateLock(paths: AuthPaths): Promise<void> {
   let exists = false;
   try {
     await lstat(paths.lock);
@@ -57,24 +53,37 @@ async function lockedAction<T>(
     }
     await privatePaths([paths.lock]);
   }
+}
+
+async function beginImmediate(db: DatabaseSync, deadline: number): Promise<void> {
+  for (;;) {
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      return;
+    } catch (error) {
+      if (!(error instanceof Error) || !/locked|busy/i.test(error.message)) throw error;
+      if (Date.now() >= deadline)
+        throw authError('AUTH_STORAGE_BUSY', 'Credential state is busy; retry shortly.', true);
+      await delay(25);
+    }
+  }
+}
+
+async function lockedAction<T>(
+  paths: AuthPaths,
+  action: () => Promise<T>,
+  budgetMs: number,
+): Promise<T> {
+  assertAuthRuntime();
+  await prepareStateLock(paths);
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(paths.lock);
   const deadline = Date.now() + budgetMs;
   let locked = false;
   try {
     db.exec('PRAGMA busy_timeout=0');
-    for (;;) {
-      try {
-        db.exec('BEGIN IMMEDIATE');
-        locked = true;
-        break;
-      } catch (error) {
-        if (!(error instanceof Error) || !/locked|busy/i.test(error.message)) throw error;
-        if (Date.now() >= deadline)
-          throw authError('AUTH_STORAGE_BUSY', 'Credential state is busy; retry shortly.', true);
-        await delay(25);
-      }
-    }
+    await beginImmediate(db, deadline);
+    locked = true;
     await removeAbandonedAuthWrites(paths.root);
     return await action();
   } finally {

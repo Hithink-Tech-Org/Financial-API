@@ -115,6 +115,18 @@ function parseSemver(value: string): ParsedSemver | undefined {
   };
 }
 
+function comparePrereleasePart(left: string | undefined, right: string | undefined): number {
+  if (left === undefined) return -1;
+  if (right === undefined) return 1;
+  if (left === right) return 0;
+  const leftNumeric = /^\d+$/u.test(left);
+  const rightNumeric = /^\d+$/u.test(right);
+  if (leftNumeric && rightNumeric) return Number(left) - Number(right);
+  if (leftNumeric) return -1;
+  if (rightNumeric) return 1;
+  return left.localeCompare(right);
+}
+
 function comparePrerelease(left: string[], right: string[]): number {
   if (left.length === 0 && right.length === 0) return 0;
   if (left.length === 0) return 1;
@@ -122,18 +134,8 @@ function comparePrerelease(left: string[], right: string[]): number {
 
   const length = Math.max(left.length, right.length);
   for (let index = 0; index < length; index += 1) {
-    const leftPart = left[index];
-    const rightPart = right[index];
-    if (leftPart === undefined) return -1;
-    if (rightPart === undefined) return 1;
-    if (leftPart === rightPart) continue;
-
-    const leftNumeric = /^\d+$/u.test(leftPart);
-    const rightNumeric = /^\d+$/u.test(rightPart);
-    if (leftNumeric && rightNumeric) return Number(leftPart) - Number(rightPart);
-    if (leftNumeric) return -1;
-    if (rightNumeric) return 1;
-    return leftPart.localeCompare(rightPart);
+    const compared = comparePrereleasePart(left[index], right[index]);
+    if (compared !== 0) return compared;
   }
   return 0;
 }

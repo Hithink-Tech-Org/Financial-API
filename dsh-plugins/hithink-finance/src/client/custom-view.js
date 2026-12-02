@@ -1,3 +1,5 @@
+import { frameParentOrigin } from './frame-origin.js';
+
 const policy = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", 'worker-src blob:',
   "connect-src 'none'", "frame-src 'none'", "form-action 'none'", "base-uri 'none'",
@@ -16,7 +18,7 @@ function customWorker(loadRender) {
 }
 
 // This function is serialized as the trusted srcdoc script. Author code runs only in the dedicated Worker.
-function startCustomView(token, workerProgram) {
+function startCustomView(token, workerProgram, parentOrigin) {
   const root = document.querySelector('main');
   const tags = new Set(['div', 'section', 'h2', 'h3', 'p', 'span', 'strong', 'small', 'br', 'ul', 'ol', 'li',
     'table', 'thead', 'tbody', 'tr', 'th', 'td', 'output', 'progress', 'button']);
@@ -43,8 +45,34 @@ function startCustomView(token, workerProgram) {
     root.textContent = '自定义组件暂时无法显示，可查看数据表。';
   }
 
+  function applyStyles(node, value) {
+    for (const [key, style] of Object.entries(value.style ?? {})) {
+      if (styles.has(key) && ['string', 'number'].includes(typeof style)
+        && /^[\w#.%, -]{1,96}$/.test(String(style))) node.style[key] = style;
+    }
+  }
+
+  function configureButton(node, value) {
+    node.type = 'button';
+    if (typeof value.pressed === 'boolean') node.setAttribute('aria-pressed', String(value.pressed));
+    if (typeof value.action === 'string' && value.action.length <= 96) {
+      node.dataset.action = value.action;
+      node.addEventListener('click', () => run(value.action));
+    } else node.disabled = true;
+  }
+
+  function configureElement(node, value) {
+    if (typeof value.label === 'string') node.setAttribute('aria-label', value.label.slice(0, 160));
+    applyStyles(node, value);
+    if (value.tag === 'progress') {
+      if (Number.isFinite(value.max) && value.max > 0) node.max = value.max;
+      if (Number.isFinite(value.value)) node.value = value.value;
+    }
+    if (value.tag === 'button') configureButton(node, value);
+  }
+
   function nodeFor(value, depth = 0) {
-    if (++nodes > 800 || depth > 18) throw new Error();
+    if (++nodes > 800 || depth > 18) throw new Error('Custom view tree exceeds its size limit');
     if (value == null) return document.createTextNode('');
     if (typeof value === 'string' || typeof value === 'number') return document.createTextNode(String(value));
     if (Array.isArray(value)) {
@@ -52,25 +80,9 @@ function startCustomView(token, workerProgram) {
       for (const child of value) fragment.append(nodeFor(child, depth + 1));
       return fragment;
     }
-    if (!tags.has(value.tag)) throw new Error();
+    if (!tags.has(value.tag)) throw new Error('Unsupported custom view element');
     const node = document.createElement(value.tag);
-    if (typeof value.label === 'string') node.setAttribute('aria-label', value.label.slice(0, 160));
-    for (const [key, style] of Object.entries(value.style ?? {})) {
-      if (styles.has(key) && ['string', 'number'].includes(typeof style)
-        && /^[\w#.%, -]{1,96}$/.test(String(style))) node.style[key] = style;
-    }
-    if (value.tag === 'progress') {
-      if (Number.isFinite(value.max) && value.max > 0) node.max = value.max;
-      if (Number.isFinite(value.value)) node.value = value.value;
-    }
-    if (value.tag === 'button') {
-      node.type = 'button';
-      if (typeof value.pressed === 'boolean') node.setAttribute('aria-pressed', String(value.pressed));
-      if (typeof value.action === 'string' && value.action.length <= 96) {
-        node.dataset.action = value.action;
-        node.addEventListener('click', () => run(value.action));
-      } else node.disabled = true;
-    }
+    configureElement(node, value);
     if (value.children !== undefined && !['progress', 'br'].includes(value.tag)) {
       node.append(nodeFor(value.children, depth + 1));
     }
@@ -86,9 +98,9 @@ function startCustomView(token, workerProgram) {
       worker.onmessage = ({ data }) => {
         stop();
         try {
-          if (typeof data !== 'string' || data.length > 64 * 1024) throw new Error();
+          if (typeof data !== 'string' || data.length > 64 * 1024) throw new Error('Invalid custom view worker result');
           const tree = JSON.parse(data);
-          if (tree == null) throw new Error();
+          if (tree == null) throw new Error('Empty custom view worker result');
           const restoreFocus = action !== null && root.contains(document.activeElement);
           nodes = 0;
           root.replaceChildren(nodeFor(tree));
@@ -112,7 +124,7 @@ function startCustomView(token, workerProgram) {
     run();
   };
   window.addEventListener('pagehide', stop, { once: true });
-  parent.postMessage({ type: 'hithink-finance:ready', token }, '*', [channel.port2]);
+  parent.postMessage({ type: 'hithink-finance:ready', token }, parentOrigin, [channel.port2]);
 }
 
 export function customDocument(token) {
@@ -124,5 +136,5 @@ export function customDocument(token) {
 body{margin:0;color:CanvasText}button{font:inherit;cursor:pointer}table{border-collapse:collapse}td,th{padding:4px 8px}
 </style>
 <main aria-live="polite">正在显示自定义组件…</main>
-<script>(${startCustomView})(${JSON.stringify(token)},${JSON.stringify(customWorker.toString())});</script>`;
+<script>(${startCustomView})(${JSON.stringify(token)},${JSON.stringify(customWorker.toString())},${JSON.stringify(frameParentOrigin())});</script>`;
 }

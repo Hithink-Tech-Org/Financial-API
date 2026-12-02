@@ -68,7 +68,7 @@ export async function connectWorker(
 ): Promise<{ socket: Socket; reader: AsyncGenerator<Frame> }> {
   const socket = createConnection(endpoint(paths, record.instance));
   socket.on('error', () => undefined);
-  const timer = setTimeout(() => socket.destroy(Error('Worker handshake timed out.')), timeout);
+  const timer = setTimeout(() => socket.destroy(new Error('Worker handshake timed out.')), timeout);
   try {
     await once(socket, 'connect');
     const reader = frames(socket);
@@ -128,9 +128,7 @@ async function findOrStart(
   }
   return undefined;
 }
-export async function tryWorker(
-  argv: readonly string[],
-): Promise<{ code: number } | { input?: string } | undefined> {
+async function workerTarget(argv: readonly string[]) {
   if (
     process.env.HITHINK_FINANCE_NO_WORKER === '1' ||
     process.execArgv.some(
@@ -155,6 +153,99 @@ export async function tryWorker(
   if (!eligible(argv, routes)) return undefined;
   const paths = await identity(packageRoot);
   if (!paths) return undefined;
+  return { packageRoot, paths };
+}
+
+async function workerInput(
+  argv: readonly string[],
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  let input: string | undefined;
+  if (argv.includes('--api-key-stdin') || argv.includes('--codes-stdin'))
+    input = await readStdin(process.stdin, {
+      signal,
+      maxBytes: argv.includes('--api-key-stdin') ? 16 * 1024 : 1024 * 1024,
+    });
+  return input;
+}
+
+async function verifyDispatchBuild(packageRoot: string, paths: WorkerIdentity): Promise<void> {
+  if ((await buildId(packageRoot)) !== paths.build)
+    throw workerError(
+      'CLI_BUILD_NOT_READY',
+      'The CLI build changed before dispatch. Retry after the build completes.',
+    );
+}
+
+async function forwardWorkerOutput(frame: Frame, outputSignal: AbortSignal): Promise<void> {
+  if (
+    frame.t !== 'output' ||
+    !['stdout', 'stderr'].includes(String(frame.channel)) ||
+    typeof frame.data !== 'string' ||
+    frame.data.length > 64 * 1024 ||
+    !/^[A-Za-z0-9+/]*={0,2}$/u.test(frame.data)
+  )
+    throw new Error('Invalid worker result.');
+  const stream = frame.channel === 'stdout' ? process.stdout : process.stderr;
+  if (!stream.write(Buffer.from(frame.data, 'base64')))
+    await once(stream, 'drain', { signal: outputSignal });
+}
+
+async function receiveWorkerResult(
+  reader: AsyncGenerator<Frame>,
+  id: string,
+  outputSignal: AbortSignal,
+): Promise<{ code: number }> {
+  for await (const frame of reader) {
+    if (frame.id !== id) throw new Error('Worker request identity mismatch.');
+    if (frame.t === 'accepted') continue;
+    if (
+      frame.t === 'done' &&
+      Number.isInteger(frame.code) &&
+      Number(frame.code) >= 0 &&
+      Number(frame.code) <= 255
+    )
+      return { code: Number(frame.code) };
+    await forwardWorkerOutput(frame, outputSignal);
+  }
+  throw new Error('Worker result ended without completion.');
+}
+
+async function handleWorkerFailure(
+  argv: readonly string[],
+  error: unknown,
+  sent: boolean,
+  input: string | undefined,
+  signal: AbortSignal,
+): Promise<{ code: number } | { input?: string }> {
+  if (signal.aborted) {
+    const { renderFailure } = await import('../run.js');
+    await renderFailure(argv, cancelledError(), { signal });
+    return { code: shutdownExitCode(signal.reason) ?? 130 };
+  }
+  if (sent) {
+    if (process.stdout.writableNeedDrain) process.stdout.destroy();
+    throw workerError(
+      'WORKER_RESULT_UNKNOWN',
+      'The worker connection ended after submission. The request was not replayed; inspect any output file before retrying.',
+    );
+  }
+  if (
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    ['CLI_STDIN_TOO_LARGE', 'CLI_BUILD_NOT_READY'].includes(String(error.code))
+  )
+    throw error;
+  return input === undefined ? {} : { input };
+}
+
+export async function tryWorker(
+  argv: readonly string[],
+): Promise<{ code: number } | { input?: string } | undefined> {
+  const target = await workerTarget(argv);
+  if (!target) return undefined;
+  const { packageRoot, paths } = target;
   const shutdown = createProcessShutdown();
   const transport = new AbortController();
   const outputSignal = AbortSignal.any([shutdown.signal, transport.signal]);
@@ -165,19 +256,11 @@ export async function tryWorker(
   const abort = () => connection?.socket.destroy();
   shutdown.signal.addEventListener('abort', abort, { once: true });
   try {
-    if (argv.includes('--api-key-stdin') || argv.includes('--codes-stdin'))
-      input = await readStdin(process.stdin, {
-        signal: shutdown.signal,
-        maxBytes: argv.includes('--api-key-stdin') ? 16 * 1024 : 1024 * 1024,
-      });
+    input = await workerInput(argv, shutdown.signal);
     connection = await findOrStart(paths);
     if (shutdown.signal.aborted) throw cancelledError();
     if (!connection) {
-      if ((await buildId(packageRoot)) !== paths.build)
-        throw workerError(
-          'CLI_BUILD_NOT_READY',
-          'The CLI build changed before dispatch. Retry after the build completes.',
-        );
+      await verifyDispatchBuild(packageRoot, paths);
       return input === undefined ? {} : { input };
     }
     const { socket, reader } = connection;
@@ -205,50 +288,9 @@ export async function tryWorker(
       socket.destroy();
     }, 135000);
     await send(socket, request);
-    for await (const frame of reader) {
-      if (frame.id !== id) throw Error('Worker request identity mismatch.');
-      if (frame.t === 'accepted') continue;
-      if (
-        frame.t === 'done' &&
-        Number.isInteger(frame.code) &&
-        Number(frame.code) >= 0 &&
-        Number(frame.code) <= 255
-      )
-        return { code: Number(frame.code) };
-      if (
-        frame.t !== 'output' ||
-        !['stdout', 'stderr'].includes(String(frame.channel)) ||
-        typeof frame.data !== 'string' ||
-        frame.data.length > 64 * 1024 ||
-        !/^[A-Za-z0-9+/]*={0,2}$/u.test(frame.data)
-      )
-        throw Error('Invalid worker result.');
-      const stream = frame.channel === 'stdout' ? process.stdout : process.stderr;
-      if (!stream.write(Buffer.from(frame.data, 'base64')))
-        await once(stream, 'drain', { signal: outputSignal });
-    }
-    throw Error('Worker result ended without completion.');
+    return await receiveWorkerResult(reader, id, outputSignal);
   } catch (error) {
-    if (shutdown.signal.aborted) {
-      const { renderFailure } = await import('../run.js');
-      await renderFailure(argv, cancelledError(), { signal: shutdown.signal });
-      return { code: shutdownExitCode(shutdown.signal.reason) ?? 130 };
-    }
-    if (sent) {
-      if (process.stdout.writableNeedDrain) process.stdout.destroy();
-      throw workerError(
-        'WORKER_RESULT_UNKNOWN',
-        'The worker connection ended after submission. The request was not replayed; inspect any output file before retrying.',
-      );
-    }
-    if (
-      error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      ['CLI_STDIN_TOO_LARGE', 'CLI_BUILD_NOT_READY'].includes(String(error.code))
-    )
-      throw error;
-    return input === undefined ? {} : { input };
+    return await handleWorkerFailure(argv, error, sent, input, shutdown.signal);
   } finally {
     clearTimeout(timeout);
     shutdown.signal.removeEventListener('abort', abort);
@@ -274,9 +316,9 @@ export async function workerControl(
     connection = await connectWorker(paths, record);
     await send(connection.socket, { t: operation });
     const response = await next(connection.reader);
-    if (response.t !== 'status') throw Error('Invalid worker control response.');
-    const { t: _type, ...status } = response;
-    void _type;
+    if (response.t !== 'status') throw new Error('Invalid worker control response.');
+    const status = { ...response };
+    delete status.t;
     return status;
   } catch {
     return { state: record.phase === 'starting' ? 'starting' : 'unreachable', running: null };

@@ -36,8 +36,43 @@ const SECRET_KEYS = new Set([
  * - 值部分：匹配到下一个空格、逗号、分号或行末
  * - 使用全局 + 不区分大小写 + Unicode 模式
  */
-const SECRET_ASSIGNMENT =
-  /\b(api[-_ ]?key|apikey|(?:access[_-]?|refresh[_-]?|id[_-]?)?token|code[_-]?verifier|verifier|authorization[_-]?code|authorization|cookie|secret|password)\s*([=:])\s*([^\s,;]+)/giu;
+const SECRET_ASSIGNMENTS = [
+  /\b(api[-_ ]?key)\s*([=:])\s*([^\s,;]+)/giu,
+  /\b((?:(?:access|refresh|id)[_-]?)?token)\s*([=:])\s*([^\s,;]+)/giu,
+  /\b((?:code[_-]?)?verifier)\s*([=:])\s*([^\s,;]+)/giu,
+  /\b(authorization(?:[_-]?code)?)\s*([=:])\s*([^\s,;]+)/giu,
+  /\b(cookie|secret|password)\s*([=:])\s*([^\s,;]+)/giu,
+];
+
+function nextAssignment(pattern: RegExp, value: string, start: number): RegExpExecArray | null {
+  pattern.lastIndex = start;
+  return pattern.exec(value);
+}
+
+function earliestAssignment(matches: Array<RegExpExecArray | null>): RegExpExecArray | undefined {
+  let earliest: RegExpExecArray | undefined;
+  for (const match of matches)
+    if (match && (!earliest || match.index < earliest.index)) earliest = match;
+  return earliest;
+}
+
+function redactAssignments(value: string): string {
+  const matches = SECRET_ASSIGNMENTS.map((pattern) => nextAssignment(pattern, value, 0));
+  const parts: string[] = [];
+  let end = 0;
+  for (;;) {
+    const match = earliestAssignment(matches);
+    if (!match) break;
+    parts.push(value.slice(end, match.index), `${match[1]}${match[2]}[REDACTED]`);
+    end = match.index + match[0].length;
+    // Restart overlapping candidates from the consumed boundary, including nested assignments.
+    for (let index = 0; index < matches.length; index++)
+      if (matches[index] && matches[index]!.index < end)
+        matches[index] = nextAssignment(SECRET_ASSIGNMENTS[index]!, value, end);
+  }
+  parts.push(value.slice(end));
+  return parts.join('');
+}
 
 /**
  * 对字符串文本中的敏感赋值进行脱敏处理
@@ -52,14 +87,13 @@ const SECRET_ASSIGNMENT =
  * @returns 脱敏后的文本
  */
 export function redactText(value: string, knownSecrets: readonly string[] = []): string {
-  // 第一步：正则替换所有敏感赋值（如 apiKey=abc123 → apiKey=[REDACTED]）
-  let redacted = value.replace(SECRET_ASSIGNMENT, (_match, key: string, separator: string) => {
-    return `${key}${separator}[REDACTED]`;
-  });
-  redacted = redacted.replace(
-    new RegExp('\\bBearer\\s+[A-Za-z0-9._~+/-]+=*', 'giu'),
-    'Bearer [REDACTED]',
+  const protectedBearer = value.replace(
+    /\b(authorization)\s*([=:])\s*Bearer\s+[\w.~+/-]+=*/giu,
+    (_match, key: string, separator: string) => `${key}${separator}[REDACTED]`,
   );
+  // 第一步：正则替换所有敏感赋值（如 apiKey=abc123 → apiKey=[REDACTED]）
+  let redacted = redactAssignments(protectedBearer);
+  redacted = redacted.replace(/\bBearer\s+[\w.~+/-]+=*/giu, 'Bearer [REDACTED]');
   // 第二步：替换所有已知的秘密字符串（直接字符串匹配，非正则）
   for (const secret of knownSecrets) {
     if (secret.length > 0) redacted = redacted.replaceAll(secret, '[REDACTED]');

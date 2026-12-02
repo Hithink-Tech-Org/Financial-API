@@ -76,8 +76,9 @@ export function recordedResult(block) {
   const value = parseJson(output);
   const error = value?.ok === false ? value.error : block?.error;
   if (block?.isError || value?.ok === false) return { error: error ?? {} };
-  const view = validRenderView(block?.meta) || validPresentation(block?.meta) ? block.meta
-    : validRenderView(value?.view) ? value.view : buildPresentation(value);
+  let view;
+  if (validRenderView(block?.meta) || validPresentation(block?.meta)) view = block.meta;
+  else view = validRenderView(value?.view) ? value.view : buildPresentation(value);
   return { view, summary: view ? null : output.slice(0, 4000) };
 }
 

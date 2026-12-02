@@ -72,7 +72,10 @@ async function files(root: string, current = root): Promise<string[]> {
       output.push(path.relative(root, absolute).replaceAll(path.sep, '/'));
   }
   // 排序保证确定性输出
-  return output.sort();
+  return output.sort((left, right) => {
+    if (left === right) return 0;
+    return left < right ? -1 : 1;
+  });
 }
 
 /**

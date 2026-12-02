@@ -320,4 +320,5 @@ node scripts/release-smoke.mjs
 
 - 改动命令、选项、输出或错误语义后，先运行 `npm run generate:contracts` 更新 CLI 自带能力与 Skill 契约。
 - `npm run verify` 依次检查格式、lint、类型、测试和构建。
+- `release-smoke.mjs` 从 pnpm 脚本启动时使用当前 Node 配套的 npm。使用独立安装的 npm 时，将 `npm_execpath` 指向其 `npm-cli.js` 的绝对路径。
 - 版本变化见 [`CHANGELOG.md`](CHANGELOG.md)，安全问题按 [`SECURITY.md`](SECURITY.md) 私下报告。

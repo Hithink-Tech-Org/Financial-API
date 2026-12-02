@@ -10,6 +10,12 @@ export interface ReadStdinOptions {
   maxBytes?: number;
 }
 
+function stripFinalNewlines(text: string): string {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === '\r' || text[end - 1] === '\n')) end--;
+  return text.slice(0, end);
+}
+
 export async function readStdin(
   input: AsyncIterable<string | Buffer> = process.stdin,
   options: ReadStdinOptions = {},
@@ -68,5 +74,6 @@ export async function readStdin(
     }
   }
   const text = Buffer.concat(chunks).toString('utf8');
-  return options.stripFinalNewlines === true ? text.replace(/[\r\n]+$/u, '') : text;
+  if (options.stripFinalNewlines !== true) return text;
+  return stripFinalNewlines(text);
 }

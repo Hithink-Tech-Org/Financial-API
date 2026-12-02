@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { promisify } from 'node:util';
 import { chmod, lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
@@ -51,6 +51,65 @@ foreach ($p in $env:HITHINK_AUTH_PERMISSION_PATHS.Split([char]10)) {
   if (-not $allowed) { throw 'missing private access' }
 }`;
 
+async function setRootPermissions(p: string, info: Stats): Promise<void> {
+  const handle = await open(
+    p,
+    constants.O_RDONLY | constants.O_NOFOLLOW | (info.isDirectory() ? constants.O_DIRECTORY : 0),
+  );
+  try {
+    const opened = await handle.stat();
+    if (
+      opened.ino !== info.ino ||
+      opened.dev !== info.dev ||
+      (!info.isDirectory() && opened.nlink !== 1)
+    )
+      throw new Error('Credential path changed while opening it.');
+    await handle.chmod(info.isDirectory() ? 0o700 : 0o600);
+    const parent = await lstat(path.dirname(p));
+    if (parent.isSymbolicLink() || !parent.isDirectory())
+      throw new Error('Credential parent is not a regular directory.');
+    // Keep root-created state usable by the owner of a mounted user directory.
+    if (opened.uid === 0 && parent.uid !== 0) await handle.chown(parent.uid, parent.gid);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function inspectPosixPermissions(p: string, info: Stats, set: boolean): Promise<void> {
+  const uid = process.getuid?.();
+  if (info.uid !== uid && info.uid !== 0 && uid !== 0)
+    throw new Error('Credential path has an untrusted owner.');
+  if (set) {
+    if (uid === 0) await setRootPermissions(p, info);
+    else await chmod(p, info.isDirectory() ? 0o700 : 0o600);
+  } else if ((info.mode & (info.isDirectory() ? 0o022 : 0o077)) !== 0)
+    throw new Error('Credential path permits access by another user.');
+}
+
+async function inspectWindowsPermissions(
+  paths: string[],
+  set: boolean,
+  create: boolean,
+  audit: boolean,
+): Promise<void> {
+  // DACLs are established on creation/migration and audited explicitly; ordinary reads use lstat.
+  if (process.platform !== 'win32' || paths.length === 0 || !(set || create || audit)) return;
+  // Windows paths cannot contain CR/LF; keep path data separate from PowerShell source.
+  if (paths.some((p) => /[\r\n]/u.test(p))) throw new Error('Invalid Windows path.');
+  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', aclScript], {
+    windowsHide: true,
+    // Include cold PowerShell startup under contention within the login startup budget.
+    timeout: 5000,
+    maxBuffer: 4096,
+    env: {
+      ...process.env,
+      HITHINK_AUTH_PERMISSION_PATHS: paths.join('\n'),
+      HITHINK_AUTH_PERMISSION_SET: set ? '1' : '0',
+      HITHINK_AUTH_PERMISSION_CREATE: create ? '1' : '0',
+    },
+  });
+}
+
 export async function privatePaths(
   paths: string[],
   set = false,
@@ -61,55 +120,11 @@ export async function privatePaths(
     for (const p of paths) {
       if (create && process.platform === 'win32') continue;
       const info = await lstat(p);
-      if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) throw Error();
-      if (process.platform !== 'win32') {
-        const uid = process.getuid?.();
-        if (info.uid !== uid && info.uid !== 0 && uid !== 0) throw Error();
-        if (set) {
-          if (uid === 0) {
-            const handle = await open(
-              p,
-              constants.O_RDONLY |
-                constants.O_NOFOLLOW |
-                (info.isDirectory() ? constants.O_DIRECTORY : 0),
-            );
-            try {
-              const opened = await handle.stat();
-              if (
-                opened.ino !== info.ino ||
-                opened.dev !== info.dev ||
-                (!info.isDirectory() && opened.nlink !== 1)
-              )
-                throw Error();
-              await handle.chmod(info.isDirectory() ? 0o700 : 0o600);
-              const parent = await lstat(path.dirname(p));
-              if (parent.isSymbolicLink() || !parent.isDirectory()) throw Error();
-              // Keep root-created state usable by the owner of a mounted user directory.
-              if (opened.uid === 0 && parent.uid !== 0) await handle.chown(parent.uid, parent.gid);
-            } finally {
-              await handle.close();
-            }
-          } else await chmod(p, info.isDirectory() ? 0o700 : 0o600);
-        } else if ((info.mode & (info.isDirectory() ? 0o022 : 0o077)) !== 0) throw Error();
-      }
+      if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile()))
+        throw new Error('Credential path is not a regular file or directory.');
+      if (process.platform !== 'win32') await inspectPosixPermissions(p, info, set);
     }
-    // DACLs are established on creation/migration and audited explicitly; ordinary reads use lstat.
-    if (process.platform === 'win32' && paths.length > 0 && (set || create || audit)) {
-      // Windows paths cannot contain CR/LF; keep path data separate from PowerShell source.
-      if (paths.some((p) => /[\r\n]/u.test(p))) throw Error('Invalid Windows path.');
-      await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', aclScript], {
-        windowsHide: true,
-        // Include cold PowerShell startup under contention within the login startup budget.
-        timeout: 5000,
-        maxBuffer: 4096,
-        env: {
-          ...process.env,
-          HITHINK_AUTH_PERMISSION_PATHS: paths.join('\n'),
-          HITHINK_AUTH_PERMISSION_SET: set ? '1' : '0',
-          HITHINK_AUTH_PERMISSION_CREATE: create ? '1' : '0',
-        },
-      });
-    }
+    await inspectWindowsPermissions(paths, set, create, audit);
   } catch (cause) {
     const failure = authError(
       'AUTH_STORAGE_PERMISSIONS',
@@ -121,30 +136,37 @@ export async function privatePaths(
   }
 }
 
+async function authDirectoryExists(dir: string): Promise<boolean> {
+  try {
+    await lstat(dir);
+    return true;
+  } catch (error) {
+    if (fileCode(error) !== 'ENOENT') throw error;
+    return false;
+  }
+}
+
+async function ensurePosixAuthDirectory(dir: string): Promise<void> {
+  try {
+    await mkdir(dir, { mode: 0o700 });
+    await privatePaths([dir], true);
+  } catch (error) {
+    if (fileCode(error) !== 'EEXIST') throw error;
+    await privatePaths([dir]);
+  }
+}
+
 export async function ensureAuthDirectory(root: string): Promise<void> {
   const dirs = [path.dirname(path.dirname(root)), path.dirname(root), root];
   if (process.platform === 'win32') {
     let missing = false;
     for (const dir of dirs) {
-      try {
-        await lstat(dir);
-      } catch (error) {
-        if (fileCode(error) !== 'ENOENT') throw error;
-        missing = true;
-      }
+      if (!(await authDirectoryExists(dir))) missing = true;
     }
     await privatePaths(dirs, false, missing);
     return;
   }
-  for (const dir of dirs) {
-    try {
-      await mkdir(dir, { mode: 0o700 });
-      await privatePaths([dir], true);
-    } catch (error) {
-      if (fileCode(error) !== 'EEXIST') throw error;
-      await privatePaths([dir]);
-    }
-  }
+  for (const dir of dirs) await ensurePosixAuthDirectory(dir);
 }
 
 export async function writeAuthAtomic(target: string, value: unknown): Promise<void> {

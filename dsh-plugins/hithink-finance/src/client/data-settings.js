@@ -13,9 +13,8 @@ const failure = '无法读取本地数据状态，请重试。';
 function description(receipt) {
   if (!receipt) return '暂无记录';
   const when = time.format(receipt.finishedAt);
-  const result = receipt.ok
-    ? receipt.quality?.passed === false ? `发现 ${receipt.quality.issues} 项质量问题` : '成功'
-    : receipt.error?.message ?? '失败';
+  let result = receipt.error?.message ?? '失败';
+  if (receipt.ok) result = receipt.quality?.passed === false ? `发现 ${receipt.quality.issues} 项质量问题` : '成功';
   const trigger = receipt.trigger === 'scheduled' ? '定时' : '手动';
   return `${when} · ${trigger} · ${result}`;
 }

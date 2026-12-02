@@ -142,7 +142,7 @@ export function createCliContext(
     format,
     maxRows: /^\d+$/u.test(optionValue(argv, '--max-rows') ?? '20')
       ? Number(optionValue(argv, '--max-rows') ?? 20)
-      : NaN,
+      : Number.NaN,
     ...(optionValue(argv, '--columns') === undefined
       ? {}
       : {

@@ -615,7 +615,7 @@ CA/OpenSSL等相对进程路径按调用目录解析；自定义Node加载器等
 - 下游需要数据时让 pandas/notebook/脚本读取落盘文件。
 `,
   'auth-and-config.md':
-    '# 认证和配置\n\nCLI 默认推荐 OAuth。先运行 `auth status --format json` 复用当前有效凭据；首次登录使用 `auth login --method oauth`。已连接时沿用当前方式，OAuth 失效时重新授权；用户明确选择 API Key 时使用对应的登录与配置流程。\n\n同一系统用户的终端、Agent 与各安装副本共享一套认证状态。分别保存 OAuth 和 API Key，当前只启用一种；成功登录保存并启用新凭据。\n\n## 命令\n\n```bash\nhithink-finance auth status --format json\nhithink-finance auth login --method oauth\nhithink-finance auth login --method api-key --api-key-stdin --format json\nhithink-finance auth use api-key\nhithink-finance auth use oauth\nhithink-finance auth logout\nhithink-finance auth logout --all\nhithink-finance config show --format json\n```\n\n- 用户选择 API Key 时，在 https://fuyao.aicubes.cn/admin/ 获取。交互隐藏输入使用 `auth login --method api-key`。新 Key 远端验证成功后才保存；`--replace` 继续接受。\n- OAuth 登录默认连接生产认证服务。WorkBuddy 使用 `auth login --method oauth --no-browser` 配合 `authWaitForExit: true`，就绪后输出裸 HTTPS URL，宿主打开浏览器，等待 CLI 完成授权、验证及保存后检查 status。前台取消或父进程断开时清理本次授权；需要就绪即返回的其他调用方可使用 `--background`，后台任务允许父进程主动断开。\n- `auth status` 展示连接状态、当前方式及可用凭据；`--debug` 提供附加诊断。状态检查不联网、不导入环境变量、不创建文件或刷新令牌。`connected` 表示本地存在可使用或可安全续期的当前凭据，不代表实时远端验权。\n- 业务命令显式 `--api-key-stdin` 仅覆盖本次请求，不要求持久存储可用。隐藏的兼容 `--api-key <value>` 会发出弃用警告。\n- `HITHINK_FINANCE_API_KEY` 仅在首次初始化且没有已存旧 Key 时导入一次；后续改变环境变量或退出均不自动导入。需要更新时使用登录命令。\n- 普通业务首次初始化自动迁移旧 default Key 或唯一条目。OAuth 登录初始化不探测旧系统凭据库；其后需要导入旧 Key，或遇多候选/旧非默认 profile，使用 `auth migrate --legacy-profile <name>` 一次性选择，再移除旧 profile 设置。\n- \`auth status\` 已连接时退出 0，未连接时退出 3；stdout 保留 \`ok=true\` 状态信封，读取 \`data.connected\`。状态检查只读本地凭据。\n- OAuth 失败保持当前选择。权限错误不刷新；刷新结果未知时不重复发送旧 RT，仍有效 AT 可继续使用，到期后重新登录。\n- 凭据根使用 OS 用户主目录 `.hithink-finance/auth/production/`，与 npm 安装及数据配置路径独立。统一采用操作系统私有权限保护的明文凭据文件。macOS/Linux 兼容合法 root 和可搜索目录，管理员写入用户目录后保留普通用户的访问能力。Windows 兼容合法的系统、管理员和继承权限；后台登录的存储故障保留本地存储错误分类。存储诊断使用 `auth status --debug --format json`。\n- `logout` 清当前凭据，`--all` 清两类凭据。OAuth 本地退出先提交，远端撤销失败会明确报告；已签名下载链接按自身期限失效。\n- Agent 从用户级 `credentials.env` 读取 Key 时，通过 stdin 显式登录或仅用于本次请求。不要把 Key、Token、授权码或完整授权 URL 写入日志、Markdown、Git 或对话。\n- 共享安装副本须升级到支持全局格式的版本。认证目录需位于可靠本地文件系统。\n\n- 旧格式使用 `auth migrate` 一次迁入；迁移后正常请求只访问文件，旧安装副本须一起升级。运行中的旧登录/刷新须结束后再迁移。\n\n## 错误与恢复\n\n- `AUTH_LOGIN_REQUIRED`：为当前方式重新登录。\n- `AUTH_MIGRATION_REQUIRED`：运行 `auth migrate`；多份旧条目使用 `--legacy-profile` 明确选择。\n- `AUTH_REFRESH_IN_PROGRESS`：稍后重试；`AUTH_REFRESH_UNCERTAIN`：有效 AT 到期后重新登录。\n- `AUTH_CREDENTIAL_STORE_UNAVAILABLE`：旧凭据迁入时解锁原存储；`AUTH_STORAGE_PERMISSIONS`：修复凭据文件权限。显式 Key 仍可用于本次业务请求。\n- `AUTH_REVOCATION_INCOMPLETE`：本地已退出，远端撤销未确认。\n- `CLI_MISSING_ARGUMENT`：非交互 Key 登录使用 `--api-key-stdin`。\n- `CLI_CONFLICTING_ARGUMENTS`：选择一种认证方式和一种 Key 输入。\n- `CLI_STDIN_TOO_LARGE`：API Key 输入上限 16 KiB，批量代码上限 1 MiB。\n- `CONFIG_NOT_FOUND`：修正显式配置路径或移除无效设置。\n',
+    '# 认证和配置\n\nCLI 默认推荐 OAuth。先运行 `auth status --format json` 复用当前有效凭据；首次登录使用 `auth login --method oauth`。已连接时沿用当前方式，OAuth 失效时重新授权；用户明确选择 API Key 时使用对应的登录与配置流程。\n\n同一系统用户的终端、Agent 与各安装副本共享一套认证状态。分别保存 OAuth 和 API Key，当前只启用一种；成功登录保存并启用新凭据。\n\n## 命令\n\n```bash\nhithink-finance auth status --format json\nhithink-finance auth login --method oauth\nhithink-finance auth login --method api-key --api-key-stdin --format json\nhithink-finance auth use api-key\nhithink-finance auth use oauth\nhithink-finance auth logout\nhithink-finance auth logout --all\nhithink-finance config show --format json\n```\n\n- 用户选择 API Key 时，在 https://fuyao.aicubes.cn/admin/ 获取。交互隐藏输入使用 `auth login --method api-key`。新 Key 远端验证成功后才保存；`--replace` 继续接受。\n- OAuth 登录默认连接生产认证服务。WorkBuddy 使用 `auth login --method oauth --no-browser` 配合 `authWaitForExit: true`，就绪后输出裸 HTTPS URL，宿主打开浏览器，等待 CLI 完成授权、验证及保存后检查 status。前台取消或父进程断开时清理本次授权；需要就绪即返回的其他调用方可使用 `--background`，后台任务允许父进程主动断开。\n- `auth status` 展示连接状态、当前方式及可用凭据；`--debug` 提供附加诊断。状态检查不联网、不导入环境变量、不创建文件或刷新令牌。`connected` 表示本地存在可使用或可安全续期的当前凭据，不代表实时远端验权。\n- 业务命令显式 `--api-key-stdin` 仅覆盖本次请求，不要求持久存储可用。隐藏的兼容 `--api-key <value>` 会发出弃用警告。\n- `HITHINK_FINANCE_API_KEY` 仅在首次初始化且没有已存旧 Key 时导入一次；后续改变环境变量或退出均不自动导入。需要更新时使用登录命令。\n- 普通业务首次初始化自动迁移旧 default Key 或唯一条目。OAuth 登录初始化不探测旧系统凭据库；其后需要导入旧 Key，或遇多候选/旧非默认 profile，使用 `auth migrate --legacy-profile <name>` 一次性选择，再移除旧 profile 设置。\n- `auth status` 已连接时退出 0，未连接时退出 3；stdout 保留 `ok=true` 状态信封，读取 `data.connected`。状态检查只读本地凭据。\n- OAuth 失败保持当前选择。权限错误不刷新；刷新结果未知时不重复发送旧 RT，仍有效 AT 可继续使用，到期后重新登录。\n- 凭据根使用 OS 用户主目录 `.hithink-finance/auth/production/`，与 npm 安装及数据配置路径独立。统一采用操作系统私有权限保护的明文凭据文件。macOS/Linux 兼容合法 root 和可搜索目录，管理员写入用户目录后保留普通用户的访问能力。Windows 兼容合法的系统、管理员和继承权限；后台登录的存储故障保留本地存储错误分类。存储诊断使用 `auth status --debug --format json`。\n- `logout` 清当前凭据，`--all` 清两类凭据。OAuth 本地退出先提交，远端撤销失败会明确报告；已签名下载链接按自身期限失效。\n- Agent 从用户级 `credentials.env` 读取 Key 时，通过 stdin 显式登录或仅用于本次请求。不要把 Key、Token、授权码或完整授权 URL 写入日志、Markdown、Git 或对话。\n- 共享安装副本须升级到支持全局格式的版本。认证目录需位于可靠本地文件系统。\n\n- 旧格式使用 `auth migrate` 一次迁入；迁移后正常请求只访问文件，旧安装副本须一起升级。运行中的旧登录/刷新须结束后再迁移。\n\n## 错误与恢复\n\n- `AUTH_LOGIN_REQUIRED`：为当前方式重新登录。\n- `AUTH_MIGRATION_REQUIRED`：运行 `auth migrate`；多份旧条目使用 `--legacy-profile` 明确选择。\n- `AUTH_REFRESH_IN_PROGRESS`：稍后重试；`AUTH_REFRESH_UNCERTAIN`：有效 AT 到期后重新登录。\n- `AUTH_CREDENTIAL_STORE_UNAVAILABLE`：旧凭据迁入时解锁原存储；`AUTH_STORAGE_PERMISSIONS`：修复凭据文件权限。显式 Key 仍可用于本次业务请求。\n- `AUTH_REVOCATION_INCOMPLETE`：本地已退出，远端撤销未确认。\n- `CLI_MISSING_ARGUMENT`：非交互 Key 登录使用 `--api-key-stdin`。\n- `CLI_CONFLICTING_ARGUMENTS`：选择一种认证方式和一种 Key 输入。\n- `CLI_STDIN_TOO_LARGE`：API Key 输入上限 16 KiB，批量代码上限 1 MiB。\n- `CONFIG_NOT_FOUND`：修正显式配置路径或移除无效设置。\n',
   'lifecycle.md': `# 生命周期命令
 
 ## 命令
@@ -686,7 +686,9 @@ function lines(items) {
 }
 
 function markdownCell(value) {
-  return String(value).replaceAll('|', '\\|').replaceAll('\n', '<br>');
+  return String(value)
+    .replaceAll('|', String.raw`\|`)
+    .replaceAll('\n', '<br>');
 }
 
 function normalizeLineEndings(value) {
@@ -732,12 +734,13 @@ function schemaId(capability) {
 function windowText(window, id) {
   if (id === 'index.history' || id === 'index.history-batch')
     return '目前仅支持查询近 5 年的指数历史数据；时间参数按接口契约提供。';
-  if (id.endsWith('-batch'))
-    return id === 'market.history-batch'
-      ? '单次窗口最多 10 个日历年，支持 1d/1w/1mo；超限需缩小窗口。'
-      : id === 'fund.history-batch'
-        ? '单次窗口最多 5 个日历年，固定 1d；实际行情可用范围为近 5 年。'
-        : '所有代码共享 period 以及最近 N 期或起止区间；两种模式互斥。';
+  if (id.endsWith('-batch')) {
+    if (id === 'market.history-batch')
+      return '单次窗口最多 10 个日历年，支持 1d/1w/1mo；超限需缩小窗口。';
+    if (id === 'fund.history-batch')
+      return '单次窗口最多 5 个日历年，固定 1d；实际行情可用范围为近 5 年。';
+    return '所有代码共享 period 以及最近 N 期或起止区间；两种模式互斥。';
+  }
   if (id === 'news.anomaly-analysis')
     return '原起止日期传给服务；按标的最多 365 天、全量最多 30 天由服务截取，以 was_truncated 判断。四个时间字段单位待核实，保持原值；成功空列表不能区分真实无数据与上游降级。';
   if (['special.limit-up-statistics', 'special.dragon-tiger-stock-institution'].includes(id))
@@ -813,32 +816,49 @@ function localDetail(capability) {
   return localCommandDetails[capability.id] ?? {};
 }
 
-function referenceContent(capability) {
-  const isRemote = 'endpoint' in capability;
-  const detail = localDetail(capability);
-  const required = requiredArgs(capability);
-  const exampleArgs = detail.exampleArgs ?? required;
+function referenceExamples(capability, exampleArgs, acceptsCodesFile) {
   const examples = [
     `hithink-finance schema ${schemaId(capability)} --format json`,
     `hithink-finance ${capability.command.join(' ')}${
       exampleArgs === '' ? '' : ` ${exampleArgs}`
     } --format json`,
   ];
-  if (
-    isRemote &&
-    capability.id !== 'valuation.snapshot' &&
-    capability.options.some((option) => option.flags.startsWith('--thscodes '))
-  ) {
+  if (acceptsCodesFile) {
     const sharedRequired = capability.id.endsWith('-batch')
       ? capability.options
           .filter((option) => option.required === true && !option.flags.startsWith('--thscodes '))
           .map((option) => optionValue(option.flags))
           .join(' ')
       : '';
+    const suffix = sharedRequired ? ' ' + sharedRequired : '';
     examples.push(
-      `hithink-finance ${capability.command.join(' ')} --codes-file codes.txt${sharedRequired ? ` ${sharedRequired}` : ''} --output result.json --format json`,
+      `hithink-finance ${capability.command.join(' ')} --codes-file codes.txt${suffix} --output result.json --format json`,
     );
   }
+  return examples;
+}
+
+function batchSourceGuidance(capability, acceptsCodesFile) {
+  if (acceptsCodesFile)
+    return '支持 `--codes-file` 或 `--codes-stdin` 读取多 thscode；不要同时用 `--api-key-stdin` 和 `--codes-stdin`。';
+  if (capability.id === 'fund.snapshot')
+    return '通过原 --thscode 传最多 100 个原始代码的 CSV；先检查上限再规范化、稳定去重。服务返回平铺报价并省略未知、不支持或缺报价目标。';
+  if (capability.id === 'valuation.snapshot')
+    return '通过必填的 `--thscodes` 传入最多 100 个原始 token；大结果用 `--output` 落盘。';
+  if (capability.command[0] === 'data')
+    return '确认目标路径与影响；不要从只读查询意图推断清理、迁移或修复授权。';
+  return '如果需要多标的循环，逐批执行并记录每批参数；不要把完整结果塞进上下文。';
+}
+
+function referenceContent(capability) {
+  const isRemote = 'endpoint' in capability;
+  const detail = localDetail(capability);
+  const exampleArgs = detail.exampleArgs ?? requiredArgs(capability);
+  const acceptsCodesFile =
+    isRemote &&
+    capability.id !== 'valuation.snapshot' &&
+    capability.options.some((option) => option.flags.startsWith('--thscodes '));
+  const examples = referenceExamples(capability, exampleArgs, acceptsCodesFile);
   return `# \`${commandTitle(capability.command)}\`
 
 ## 前置条件
@@ -846,10 +866,8 @@ function referenceContent(capability) {
 ${lines([
   '读取[本域入口](../SKILL.md)和本命令说明；需要认证、共用输出或维护指引时，再读取[共享规则](../../hithink-finance-shared/SKILL.md)。',
   `首次执行或版本变化时用 \`hithink-finance schema ${schemaId(capability)} --format json\` 确认参数，未说明的组合规则再看命令 \`--help\`。`,
-  ...(isRemote
-    ? capability.id === 'market.history'
-      ? []
-      : ['远端调用先用 `auth status` 复用当前启用的 OAuth 或 API Key；首次登录默认推荐 OAuth。']
+  ...(isRemote && capability.id !== 'market.history'
+    ? ['远端调用先用 `auth status` 复用当前启用的 OAuth 或 API Key；首次登录默认推荐 OAuth。']
     : []),
   ...(detail.preconditions ?? []),
 ])}
@@ -895,17 +913,7 @@ ${lines([
   ...(capability.command[0] === 'data'
     ? ['维护操作按目标库逐项执行，并检查每个结果。']
     : ['批量或全量请求必须落盘，最终只报告路径、行数和窗口。']),
-  isRemote &&
-  capability.id !== 'valuation.snapshot' &&
-  capability.options.some((option) => option.flags.startsWith('--thscodes '))
-    ? '支持 `--codes-file` 或 `--codes-stdin` 读取多 thscode；不要同时用 `--api-key-stdin` 和 `--codes-stdin`。'
-    : capability.id === 'fund.snapshot'
-      ? '通过原 --thscode 传最多 100 个原始代码的 CSV；先检查上限再规范化、稳定去重。服务返回平铺报价并省略未知、不支持或缺报价目标。'
-      : capability.id === 'valuation.snapshot'
-        ? '通过必填的 `--thscodes` 传入最多 100 个原始 token；大结果用 `--output` 落盘。'
-        : capability.command[0] === 'data'
-          ? '确认目标路径与影响；不要从只读查询意图推断清理、迁移或修复授权。'
-          : '如果需要多标的循环，逐批执行并记录每批参数；不要把完整结果塞进上下文。',
+  batchSourceGuidance(capability, acceptsCodesFile),
 ])}
 `;
 }
@@ -972,6 +980,18 @@ ${lines(config.boundaries)}
 `;
 }
 
+function helpCommandsFor(domain) {
+  if (domain === 'research' || domain === 'data') {
+    const commands = [
+      'hithink-finance data <command> --help',
+      'hithink-finance db <command> --help',
+    ];
+    if (domain === 'research') commands.push('hithink-finance market panel --help');
+    return commands;
+  }
+  return [`hithink-finance ${domain === 'special-data' ? 'special' : domain} <command> --help`];
+}
+
 function domainSkillContent(domain, name, config, domainCapabilities) {
   const shortcutRows = domainCapabilities.map((capability) => [
     `[${capability.command.join(' ')}](references/${commandSlug(capability.command)})`,
@@ -988,16 +1008,7 @@ function domainSkillContent(domain, name, config, domainCapabilities) {
           ],
         ]
       : shortcutRows;
-  const nativeHelp =
-    domain === 'research'
-      ? [
-          'hithink-finance data <command> --help',
-          'hithink-finance db <command> --help',
-          'hithink-finance market panel --help',
-        ]
-      : domain === 'data'
-        ? ['hithink-finance data <command> --help', 'hithink-finance db <command> --help']
-        : [`hithink-finance ${domain === 'special-data' ? 'special' : domain} <command> --help`];
+  const nativeHelp = helpCommandsFor(domain);
   return `---
 name: ${name}
 description: ${yamlString(config.description)}
@@ -1096,7 +1107,6 @@ hithink-finance db export --db "<absolute-db-path>" --sql "<readonly sql>" --out
 
 for (const domain of domainOrder) {
   const config = domainConfigs[domain];
-  const description = config.description;
   const name = `hithink-finance-${domain}`;
   const directory = path.join(root, 'skills', name);
   await rm(directory, { recursive: true, force: true });
@@ -1136,7 +1146,10 @@ async function skillFiles(directory, current = directory) {
     else if (entry.isFile() && entry.name !== 'manifest.json')
       output.push(path.relative(directory, absolute).replaceAll(path.sep, '/'));
   }
-  return output.sort();
+  return output.sort((left, right) => {
+    if (left === right) return 0;
+    return left < right ? -1 : 1;
+  });
 }
 
 const manifestFiles = {};

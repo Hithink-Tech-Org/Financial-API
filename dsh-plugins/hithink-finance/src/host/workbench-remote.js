@@ -24,21 +24,25 @@ const input = codec('input', record);
 const result = codec('result', (value) => record(value) && (value.ok === true ? Object.hasOwn(value, 'data') :
   value.ok === false && typeof value.error?.code === 'string' && typeof value.error?.message === 'string'));
 
+function invocation(method, name, parameter) {
+  return {
+    id: `${packageName}#${workbenchNamespace}/${method}`,
+    service: workbenchNamespace,
+    namespace: workbenchNamespace,
+    method,
+    ...(method === 'liveCase' ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
+    invocation: { kind: 'direct' },
+    parameters: name ? [{ name, wire: name, source: 'json', codec: parameter }] : [],
+    result,
+  };
+}
+
 const descriptors = [
-  ['list'], ['get', 'id', pageReference], ['update', 'input', input], ['deletePage', 'input', input],
-  ['storage'], ['setStorage', 'input', input],
-  ['templateList'], ['templateGet', 'id', id], ['applyTemplate', 'input', input], ['query', 'input', input],
-  ['liveCase', 'input', input],
-].map(([method, name, parameter]) => ({
-  id: `${packageName}#${workbenchNamespace}/${method}`,
-  service: workbenchNamespace,
-  namespace: workbenchNamespace,
-  method,
-  ...(method === 'liveCase' ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
-  invocation: { kind: 'direct' },
-  parameters: name ? [{ name, wire: name, source: 'json', codec: parameter }] : [],
-  result,
-}));
+  invocation('list'), invocation('get', 'id', pageReference), invocation('update', 'input', input), invocation('deletePage', 'input', input),
+  invocation('storage'), invocation('setStorage', 'input', input),
+  invocation('templateList'), invocation('templateGet', 'id', id), invocation('applyTemplate', 'input', input), invocation('query', 'input', input),
+  invocation('liveCase', 'input', input),
+];
 
 export const workbenchRemote = { package: packageName, descriptors };
 export const workbenchHost = {

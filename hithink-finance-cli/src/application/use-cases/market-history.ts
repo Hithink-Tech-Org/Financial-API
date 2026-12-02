@@ -42,12 +42,10 @@ export async function getHistory(
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>[]> {
   // 选择复权视图
-  const view =
-    input.adjust === 'backward'
-      ? 'v_daily_hfq' // 后复权
-      : input.adjust === 'none'
-        ? 'v_daily' // 不复权
-        : 'v_daily_qfq'; // 前复权（默认）
+  let view = 'v_daily_qfq'; // 前复权（默认）
+  if (input.adjust === 'backward')
+    view = 'v_daily_hfq'; // 后复权
+  else if (input.adjust === 'none') view = 'v_daily'; // 不复权
   // 转义并拼接股票代码（防御 SQL 注入：对单引号做转义）
   const codes = input.thscodes.map((code) => `'${code.replaceAll("'", "''")}'`).join(',');
   // 构造 WHERE 条件
@@ -69,7 +67,7 @@ export interface DailyHistoryRequest {
   adjust: 'none' | 'forward' | 'backward';
 }
 
-const barSchema = z.object({ date_ms: z.number().int().nonnegative() }).passthrough();
+const barSchema = z.object({ date_ms: z.number().int().nonnegative() }).loose();
 type HistoryBar = z.infer<typeof barSchema>;
 const batchSchema = z.object({
   interval: z.literal('1d'),
@@ -236,6 +234,56 @@ export function completeLocalHistory(
   };
 }
 
+async function loadHistoryGap(
+  gap: Gap,
+  local: LocalHistory,
+  load: (gap: Gap) => Promise<FuyaoSuccess<unknown>>,
+): Promise<FuyaoSuccess<unknown> | undefined> {
+  try {
+    return await load(gap);
+  } catch (error) {
+    if (
+      error instanceof CliError &&
+      ['FUYAO_3001', 'FUYAO_3004'].includes(error.code) &&
+      gap.thscodes.every((code) => !local.bars.has(code))
+    )
+      return undefined;
+    throw error;
+  }
+}
+
+function mergeHistoryGroup(
+  group: ReturnType<typeof batchSchema.parse>['item'][number],
+  gap: Gap,
+  local: LocalHistory,
+  sessions: Set<number>,
+  timestamps: Map<string, Map<number, number | null>>,
+  requestId: string | undefined,
+): void {
+  const rows = local.bars.get(group.thscode) ?? new Map<number, HistoryBar>();
+  const seen = new Set<number>();
+  for (const row of group.item) {
+    const inKnownCalendar = row.date_ms >= local.firstKnown && row.date_ms <= local.lastKnown;
+    if (
+      row.date_ms < gap.startMs ||
+      row.date_ms > gap.endMs ||
+      shanghaiDay(row.date_ms) !== row.date_ms ||
+      (inKnownCalendar && !sessions.has(row.date_ms)) ||
+      seen.has(row.date_ms)
+    )
+      throw invalidBatch('Invalid bar date in batch history gap fill.', requestId);
+    seen.add(row.date_ms);
+    rows.set(row.date_ms, row);
+  }
+  const latest = Math.max(...seen);
+  if (Number.isFinite(latest)) {
+    const times = timestamps.get(group.thscode) ?? new Map<number, number | null>();
+    times.set(latest, group.timestamp);
+    timestamps.set(group.thscode, times);
+  }
+  local.bars.set(group.thscode, rows);
+}
+
 export async function fillUnadjustedBatchHistory(
   request: DailyHistoryRequest,
   local: LocalHistory,
@@ -250,18 +298,8 @@ export async function fillUnadjustedBatchHistory(
   let contributed = false;
   for (const gap of gaps) {
     const expected = new Set(gap.thscodes);
-    let result;
-    try {
-      result = await load(gap);
-    } catch (error) {
-      if (
-        error instanceof CliError &&
-        ['FUYAO_3001', 'FUYAO_3004'].includes(error.code) &&
-        gap.thscodes.every((code) => !local.bars.has(code))
-      )
-        continue;
-      throw error;
-    }
+    const result = await loadHistoryGap(gap, local, load);
+    if (result === undefined) continue;
     requestId = result.requestId ?? requestId;
     const parsed = batchSchema.safeParse(result.data);
     if (!parsed.success)
@@ -269,28 +307,7 @@ export async function fillUnadjustedBatchHistory(
     for (const group of parsed.data.item) {
       if (!expected.delete(group.thscode))
         throw invalidBatch('Unexpected symbol in batch history gap fill.', requestId);
-      const rows = local.bars.get(group.thscode) ?? new Map<number, HistoryBar>();
-      const seen = new Set<number>();
-      for (const row of group.item) {
-        const inKnownCalendar = row.date_ms >= local.firstKnown && row.date_ms <= local.lastKnown;
-        if (
-          row.date_ms < gap.startMs ||
-          row.date_ms > gap.endMs ||
-          shanghaiDay(row.date_ms) !== row.date_ms ||
-          (inKnownCalendar && !sessions.has(row.date_ms)) ||
-          seen.has(row.date_ms)
-        )
-          throw invalidBatch('Invalid bar date in batch history gap fill.', requestId);
-        seen.add(row.date_ms);
-        rows.set(row.date_ms, row);
-      }
-      const latest = Math.max(...seen);
-      if (Number.isFinite(latest)) {
-        const times = timestamps.get(group.thscode) ?? new Map<number, number | null>();
-        times.set(latest, group.timestamp);
-        timestamps.set(group.thscode, times);
-      }
-      local.bars.set(group.thscode, rows);
+      mergeHistoryGroup(group, gap, local, sessions, timestamps, requestId);
       contributed = true;
     }
     if ([...expected].some((code) => local.bars.has(code)))

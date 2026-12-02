@@ -97,6 +97,7 @@ export function deduplicateAndSort<T>(
   return [...unique.values()].sort((left, right) => {
     const leftKey = key(left);
     const rightKey = key(right);
-    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+    if (leftKey < rightKey) return -1;
+    return leftKey > rightKey ? 1 : 0;
   });
 }

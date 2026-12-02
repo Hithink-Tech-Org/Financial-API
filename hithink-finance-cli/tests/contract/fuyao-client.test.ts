@@ -230,6 +230,27 @@ describe('bounded helpers', () => {
     expect(result).toEqual({ items: [0, 1, 2], truncated: true, pages: 2 });
   });
 
+  test.each([{ maxPages: 3 }, { streamed: true }])(
+    'an empty final page is complete with %j',
+    async (options) => {
+      const result = await paginate(async () => ({ items: [], hasMore: false }), options);
+      expect(result).toEqual({ items: [], truncated: false, pages: 1 });
+    },
+  );
+
+  test('continues past an empty intermediate page within the page bound', async () => {
+    const fetchPage = vi.fn(async (page: number) => ({
+      items: page === 0 ? [] : [1],
+      hasMore: page === 0,
+    }));
+    await expect(paginate(fetchPage, { maxPages: 2 })).resolves.toEqual({
+      items: [1],
+      truncated: false,
+      pages: 2,
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
   test('slices windows longer than ten years without overlap', () => {
     const slices = sliceTimeWindow(0, TEN_YEARS_MS + 10);
     expect(slices).toEqual([

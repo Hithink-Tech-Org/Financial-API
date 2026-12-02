@@ -39,10 +39,12 @@ const calendarDate = isoDate.refine((value) => {
 }, 'expected a valid calendar date');
 const nonblank = z.string().refine((value) => value.trim().length > 0, 'expected non-empty text');
 const newsSegment = nonblank.refine((value) => !/[\\/]/u.test(value), 'expected one path segment');
+// The CLI exposes each validation issue. Keep both integer checks for out-of-range inputs.
+const safeIntegerInput = z.number().int().check(z.int());
 const newsSeq = z
   .string()
   .refine(
-    (value) => /^[0-9]+$/u.test(value) && BigInt(value) <= 9223372036854775807n,
+    (value) => /^\d+$/u.test(value) && BigInt(value) <= 9223372036854775807n,
     'expected a decimal string within signed 64-bit range',
   );
 const businessCodes = z.string().superRefine((value, context) => {
@@ -53,7 +55,7 @@ const businessCodes = z.string().superRefine((value, context) => {
 const opportunityTypes = z
   .string()
   .refine(
-    (value) => value.split(',').every((token) => /^687(1[0-9]|2[0-7])$/u.test(token.trim())),
+    (value) => value.split(',').every((token) => /^687(1\d|2[0-7])$/u.test(token.trim())),
     'expected opportunity types 68710 through 68727',
   );
 const departmentId = z
@@ -96,13 +98,13 @@ const derivativeList = z.string().superRefine((value, context) => {
     context.addIssue({ code: 'custom', message: 'list must contain 1 to 5 non-empty values' });
 });
 const record = z.record(z.string(), z.unknown());
-const resultRecord = z.object({ thscode: z.string().nullable().optional() }).passthrough();
-const itemOutput = z.object({ item: z.array(resultRecord) }).passthrough();
-const objectOutput = z.object({}).passthrough();
+const resultRecord = z.object({ thscode: z.string().nullable().optional() }).loose();
+const itemOutput = z.object({ item: z.array(resultRecord) }).loose();
+const objectOutput = z.object({}).loose();
 const businessPageOutput = z
   .object({
     item: z.array(
-      z.object({ thscode: z.string().nullable(), name: z.string().nullable() }).passthrough(),
+      z.object({ thscode: z.string().nullable(), name: z.string().nullable() }).loose(),
     ),
     pagination: z
       .object({
@@ -111,9 +113,9 @@ const businessPageOutput = z
         total: z.number().int().nullable(),
         has_next: z.boolean(),
       })
-      .passthrough(),
+      .loose(),
   })
-  .passthrough();
+  .loose();
 const arrayOutput = z.array(z.unknown());
 
 function jsonString<T>(schema: z.ZodType<T>, field: string): z.ZodString {
@@ -144,12 +146,10 @@ const lineIndexesJson = jsonString(
       .object({
         thscodes: z.array(securityCode),
         index_info: z.array(
-          z
-            .object({ index_id: z.string().min(1), attribute: z.unknown().optional() })
-            .passthrough(),
+          z.object({ index_id: z.string().min(1), attribute: z.unknown().optional() }).loose(),
         ),
       })
-      .passthrough(),
+      .loose(),
   ),
   'indexes',
 );
@@ -157,11 +157,11 @@ const timeRangeJson = jsonString(
   z
     .object({
       time_type: z.string().min(1),
-      start: z.number().int().safe().optional(),
-      end: z.number().int().safe().optional(),
-      offset: z.number().int().safe().optional(),
+      start: safeIntegerInput.optional(),
+      end: safeIntegerInput.optional(),
+      offset: safeIntegerInput.optional(),
     })
-    .passthrough()
+    .loose()
     .refine(
       (value) => value.start === undefined || value.end === undefined || value.end >= value.start,
       {
@@ -173,9 +173,9 @@ const timeRangeJson = jsonString(
 const tableSelectorsJson = jsonString(
   z
     .object({
-      include: z.array(z.object({ type: z.string().min(1) }).passthrough()).optional(),
+      include: z.array(z.object({ type: z.string().min(1) }).loose()).optional(),
     })
-    .passthrough()
+    .loose()
     .superRefine((value, context) => {
       for (const selector of value.include ?? []) {
         const candidate = selector as Record<string, unknown>;
@@ -200,26 +200,26 @@ const tableIndexesJson = jsonString(
     z
       .object({
         index_id: z.string().min(1),
-        timestamp: z.number().int().safe().optional(),
+        timestamp: safeIntegerInput.optional(),
         attribute: z.unknown().optional(),
       })
-      .passthrough(),
+      .loose(),
   ),
   'indexes',
 );
 const pageInfoJson = jsonString(
   z
     .object({
-      page_begin: z.number().int().safe().optional(),
-      page_size: z.number().int().safe().optional(),
-      code_begin: z.number().int().safe().optional(),
-      code_page_size: z.number().int().safe().optional(),
+      page_begin: safeIntegerInput.optional(),
+      page_size: safeIntegerInput.optional(),
+      code_begin: safeIntegerInput.optional(),
+      code_page_size: safeIntegerInput.optional(),
     })
-    .passthrough(),
+    .loose(),
   'page_info',
 );
 const sortJson = jsonString(
-  z.array(z.object({ idx: z.number().int().safe(), type: z.string().min(1) }).passthrough()),
+  z.array(z.object({ idx: safeIntegerInput, type: z.string().min(1) }).loose()),
   'sort',
 );
 const quotaTabsJson = jsonString(z.array(z.string().trim().min(1)), 'tab');
@@ -646,16 +646,22 @@ function specialPool(
   };
 }
 
+type DerivativeQuery = Partial<
+  Pick<RemoteCapabilityDescriptor, 'inputSchema' | 'options' | 'outputSchema' | 'window' | 'paging'>
+>;
+
 function derivativeCapability(
   domain: 'futures' | 'options',
   command: string,
   description: string,
   endpoint: string,
-  inputSchema: ZodType<Record<string, unknown>> = z.object({}).strict(),
-  options: readonly RemoteOptionDescriptor[] = [],
-  outputSchema: ZodType<unknown> = itemOutput,
-  window: RemoteCapabilityDescriptor['window'] = 'none',
-  paging: RemoteCapabilityDescriptor['paging'] = 'none',
+  {
+    inputSchema = z.object({}).strict(),
+    options = [],
+    outputSchema = itemOutput,
+    window = 'none',
+    paging = 'none',
+  }: DerivativeQuery = {},
 ): RemoteCapabilityDescriptor {
   return {
     id: `${domain}.${command}`,
@@ -728,6 +734,59 @@ const derivativeIntradayInput = z
   })
   .strict();
 const derivativeIntradayOptions: readonly RemoteOptionDescriptor[] = [thscodeOption, sessionOption];
+
+const derivativeCodeQuery = {
+  inputSchema: z.object({ thscode: derivativeCode }).strict(),
+  options: [thscodeOption],
+  outputSchema: objectOutput,
+} satisfies DerivativeQuery;
+
+const derivativeListQuery = {
+  inputSchema: derivativeContractListInput,
+  options: derivativeContractListOptions,
+  outputSchema: itemOutput,
+  window: 'none',
+  paging: 'offset',
+} satisfies DerivativeQuery;
+
+const derivativeIntradayQuery = {
+  inputSchema: derivativeIntradayInput,
+  options: derivativeIntradayOptions,
+  outputSchema: objectOutput,
+  window: 'today-only',
+} satisfies DerivativeQuery;
+
+const derivativeDailyQuery = {
+  inputSchema: derivativeDailyInput,
+  options: derivativeDailyOptions,
+  outputSchema: objectOutput,
+} satisfies DerivativeQuery;
+
+const derivativeDateRangeQuery = {
+  inputSchema: z
+    .object({ thscode: derivativeCode, startDate: isoDate, endDate: isoDate })
+    .strict()
+    .refine((value) => value.startDate <= value.endDate, {
+      message: 'start-date must be <= end-date',
+    }),
+  options: [
+    thscodeOption,
+    {
+      flags: '--start-date <date>',
+      description: 'range start (YYYY-MM-DD)',
+      type: 'string',
+      required: true,
+      queryName: 'start_date',
+    },
+    {
+      flags: '--end-date <date>',
+      description: 'range end (YYYY-MM-DD)',
+      type: 'string',
+      required: true,
+      queryName: 'end_date',
+    },
+  ],
+} satisfies DerivativeQuery;
 
 const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
   {
@@ -925,7 +984,7 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     inputSchema: z
       .object({ thscode: aShareCode, report: z.string().regex(/^\d{4}-[1-4]$/u) })
       .strict(),
-    outputSchema: z.object({ abilities: z.array(record) }).passthrough(),
+    outputSchema: z.object({ abilities: z.array(record) }).loose(),
     options: [
       {
         flags: '--thscode <code>',
@@ -1485,8 +1544,8 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
         buyConditions: conditionJson,
         sellConditions: conditionJson,
         buyFrequencyType: z.string().min(1),
-        maxBuyTimes: z.number().finite(),
-        perBuyAmount: z.number().finite(),
+        maxBuyTimes: z.number(),
+        perBuyAmount: z.number(),
       })
       .strict(),
     outputSchema: objectOutput,
@@ -1680,20 +1739,14 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     'contract-detail',
     'Query futures contract details',
     '/api/futures/contracts/detail',
-    z.object({ thscode: derivativeCode }).strict(),
-    [thscodeOption],
-    objectOutput,
+    derivativeCodeQuery,
   ),
   derivativeCapability(
     'futures',
     'contracts',
     'List futures contracts',
     '/api/futures/contracts/list',
-    derivativeContractListInput,
-    derivativeContractListOptions,
-    itemOutput,
-    'none',
-    'offset',
+    derivativeListQuery,
   ),
   derivativeCapability(
     'futures',
@@ -1724,97 +1777,107 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     'variety-positions',
     'Query daily futures variety positions',
     '/api/futures/positions/variety-daily',
-    z.object({ date: isoDate }).strict(),
-    [
-      {
-        flags: '--date <date>',
-        description: 'trading date (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-      },
-    ],
+    {
+      inputSchema: z.object({ date: isoDate }).strict(),
+      options: [
+        {
+          flags: '--date <date>',
+          description: 'trading date (YYYY-MM-DD)',
+          type: 'string',
+          required: true,
+        },
+      ],
+    },
   ),
   derivativeCapability(
     'futures',
     'company-variety-positions',
     'Query daily company positions by futures varieties',
     '/api/futures/positions/company-variety-daily',
-    z.object({ date: isoDate, varieties: derivativeList }).strict(),
-    [
-      {
-        flags: '--date <date>',
-        description: 'trading date (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-      },
-      {
-        flags: '--varieties <codes>',
-        description: '1 to 5 comma-separated variety codes',
-        type: 'string',
-        required: true,
-      },
-    ],
+    {
+      inputSchema: z.object({ date: isoDate, varieties: derivativeList }).strict(),
+      options: [
+        {
+          flags: '--date <date>',
+          description: 'trading date (YYYY-MM-DD)',
+          type: 'string',
+          required: true,
+        },
+        {
+          flags: '--varieties <codes>',
+          description: '1 to 5 comma-separated variety codes',
+          type: 'string',
+          required: true,
+        },
+      ],
+    },
   ),
   derivativeCapability(
     'futures',
     'contract-positions',
     'Query daily futures contract positions',
     '/api/futures/positions/contract-daily',
-    z.object({ thscode: derivativeCode, variety: derivativeVariety, date: isoDate }).strict(),
-    [
-      thscodeOption,
-      {
-        flags: '--variety <code>',
-        description: 'uppercase futures variety code',
-        type: 'string',
-        required: true,
-      },
-      {
-        flags: '--date <date>',
-        description: 'trading date (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-      },
-    ],
-    objectOutput,
+    {
+      inputSchema: z
+        .object({ thscode: derivativeCode, variety: derivativeVariety, date: isoDate })
+        .strict(),
+      options: [
+        thscodeOption,
+        {
+          flags: '--variety <code>',
+          description: 'uppercase futures variety code',
+          type: 'string',
+          required: true,
+        },
+        {
+          flags: '--date <date>',
+          description: 'trading date (YYYY-MM-DD)',
+          type: 'string',
+          required: true,
+        },
+      ],
+      outputSchema: objectOutput,
+    },
   ),
   derivativeCapability(
     'futures',
     'contract-position-history',
     'Query up to one year of futures contract positions',
     '/api/futures/positions/contract-historical',
-    z
-      .object({
-        thscode: derivativeCode,
-        variety: derivativeVariety,
-        company: z.string().trim().min(1),
-        startDate: isoDate,
-      })
-      .strict(),
-    [
-      thscodeOption,
-      {
-        flags: '--variety <code>',
-        description: 'uppercase futures variety code',
-        type: 'string',
-        required: true,
-      },
-      {
-        flags: '--company <name>',
-        description: 'futures company name',
-        type: 'string',
-        required: true,
-      },
-      {
-        flags: '--start-date <date>',
-        description: 'start date within the last year',
-        type: 'string',
-        required: true,
-        queryName: 'start_date',
-      },
-    ],
-    objectOutput,
-    'one-year',
+    {
+      inputSchema: z
+        .object({
+          thscode: derivativeCode,
+          variety: derivativeVariety,
+          company: z.string().trim().min(1),
+          startDate: isoDate,
+        })
+        .strict(),
+      options: [
+        thscodeOption,
+        {
+          flags: '--variety <code>',
+          description: 'uppercase futures variety code',
+          type: 'string',
+          required: true,
+        },
+        {
+          flags: '--company <name>',
+          description: 'futures company name',
+          type: 'string',
+          required: true,
+        },
+        {
+          flags: '--start-date <date>',
+          description: 'start date within the last year',
+          type: 'string',
+          required: true,
+          queryName: 'start_date',
+        },
+      ],
+      outputSchema: objectOutput,
+      window: 'one-year',
+    },
   ),
   derivativeCapability(
     'futures',
@@ -1827,29 +1890,7 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     'warehouse-receipts',
     'Query historical futures warehouse receipts',
     '/api/futures/warehouse-receipts/historical',
-    z
-      .object({ thscode: derivativeCode, startDate: isoDate, endDate: isoDate })
-      .strict()
-      .refine((value) => value.startDate <= value.endDate, {
-        message: 'start-date must be <= end-date',
-      }),
-    [
-      thscodeOption,
-      {
-        flags: '--start-date <date>',
-        description: 'range start (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-        queryName: 'start_date',
-      },
-      {
-        flags: '--end-date <date>',
-        description: 'range end (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-        queryName: 'end_date',
-      },
-    ],
+    derivativeDateRangeQuery,
   ),
   derivativeCapability(
     'futures',
@@ -1862,76 +1903,48 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     'basis-history',
     'Query historical futures basis',
     '/api/futures/basis/historical',
-    z
-      .object({ thscode: derivativeCode, spotIndicatorId: z.string().trim().min(1).optional() })
-      .strict(),
-    [
-      thscodeOption,
-      {
-        flags: '--spot-indicator-id <id>',
-        description: 'optional spot indicator identifier',
-        type: 'string',
-        queryName: 'spot_indicator_id',
-      },
-    ],
+    {
+      inputSchema: z
+        .object({ thscode: derivativeCode, spotIndicatorId: z.string().trim().min(1).optional() })
+        .strict(),
+      options: [
+        thscodeOption,
+        {
+          flags: '--spot-indicator-id <id>',
+          description: 'optional spot indicator identifier',
+          type: 'string',
+          queryName: 'spot_indicator_id',
+        },
+      ],
+    },
   ),
   derivativeCapability(
     'futures',
     'trading-schedule',
     'Query futures trading schedule',
     '/api/futures/calendar/trading-schedule',
-    z
-      .object({ thscode: derivativeCode, startDate: isoDate, endDate: isoDate })
-      .strict()
-      .refine((value) => value.startDate <= value.endDate, {
-        message: 'start-date must be <= end-date',
-      }),
-    [
-      thscodeOption,
-      {
-        flags: '--start-date <date>',
-        description: 'range start (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-        queryName: 'start_date',
-      },
-      {
-        flags: '--end-date <date>',
-        description: 'range end (YYYY-MM-DD)',
-        type: 'string',
-        required: true,
-        queryName: 'end_date',
-      },
-    ],
-    objectOutput,
+    { ...derivativeDateRangeQuery, outputSchema: objectOutput },
   ),
   derivativeCapability(
     'futures',
     'session-timeline',
     'Query futures session timeline',
     '/api/futures/calendar/session-timeline',
-    z.object({ thscode: derivativeCode }).strict(),
-    [thscodeOption],
-    objectOutput,
+    derivativeCodeQuery,
   ),
   derivativeCapability(
     'futures',
     'intraday',
     'Query current futures session intraday prices',
     '/api/futures/prices/intraday',
-    derivativeIntradayInput,
-    derivativeIntradayOptions,
-    objectOutput,
-    'today-only',
+    derivativeIntradayQuery,
   ),
   derivativeCapability(
     'futures',
     'daily',
     'Query fixed 1d futures prices',
     '/api/futures/prices/daily',
-    derivativeDailyInput,
-    derivativeDailyOptions,
-    objectOutput,
+    derivativeDailyQuery,
   ),
   derivativeCapability(
     'options',
@@ -1944,48 +1957,35 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     'contract-detail',
     'Query options contract details',
     '/api/options/contracts/detail',
-    z.object({ thscode: derivativeCode }).strict(),
-    [thscodeOption],
-    objectOutput,
+    derivativeCodeQuery,
   ),
   derivativeCapability(
     'options',
     'contracts',
     'List options contracts',
     '/api/options/contracts/list',
-    derivativeContractListInput,
-    derivativeContractListOptions,
-    itemOutput,
-    'none',
-    'offset',
+    derivativeListQuery,
   ),
   derivativeCapability(
     'options',
     'session-timeline',
     'Query options session timeline',
     '/api/options/calendar/session-timeline',
-    z.object({ thscode: derivativeCode }).strict(),
-    [thscodeOption],
-    objectOutput,
+    derivativeCodeQuery,
   ),
   derivativeCapability(
     'options',
     'intraday',
     'Query current options session intraday prices',
     '/api/options/prices/intraday',
-    derivativeIntradayInput,
-    derivativeIntradayOptions,
-    objectOutput,
-    'today-only',
+    derivativeIntradayQuery,
   ),
   derivativeCapability(
     'options',
     'daily',
     'Query fixed 1d options prices',
     '/api/options/prices/daily',
-    derivativeDailyInput,
-    derivativeDailyOptions,
-    objectOutput,
+    derivativeDailyQuery,
   ),
   {
     id: 'special.limit-up-pool',
@@ -2675,7 +2675,7 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     description: 'Query a page of news flashes',
     endpoint: '/api/news/flash/list',
     method: 'GET',
-    inputSchema: z.object({ tagId: z.number().int().safe(), seq: newsSeq }).strict(),
+    inputSchema: z.object({ tagId: safeIntegerInput, seq: newsSeq }).strict(),
     outputSchema: newsFlashOutput,
     options: [
       {
@@ -2703,13 +2703,12 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     method: 'GET',
     inputSchema: z
       .object({
-        tagId: z.number().int().safe(),
+        tagId: safeIntegerInput,
         seq: newsSeq,
-        createTimeMs: z
-          .number()
-          .int()
-          .safe()
-          .refine((value) => value % 1000 === 0, 'milliseconds must be divisible by 1000'),
+        createTimeMs: safeIntegerInput.refine(
+          (value) => value % 1000 === 0,
+          'milliseconds must be divisible by 1000',
+        ),
       })
       .strict(),
     outputSchema: newsFlashOutput,
@@ -2765,7 +2764,7 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     method: 'GET',
     inputSchema: z
       .object({
-        tabId: z.number().int().safe(),
+        tabId: safeIntegerInput,
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(10).default(10),
         importantOnly: z.boolean().default(false),
@@ -2878,17 +2877,17 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
 ] as const;
 
 export function calendarYearsAfter(milliseconds: number, years: number): number {
-  const date = new Date(milliseconds + 8 * 3600_000);
+  const date = new Date(milliseconds + 8 * 3_600_000);
   const month = date.getUTCMonth();
   date.setUTCFullYear(date.getUTCFullYear() + years);
   if (date.getUTCMonth() !== month) date.setUTCDate(0);
-  return date.getTime() - 8 * 3600_000;
+  return date.getTime() - 8 * 3_600_000;
 }
 
 function recentIndexLowerBound(): number {
-  const today = new Date(Date.now() + 8 * 3600_000);
+  const today = new Date(Date.now() + 8 * 3_600_000);
   today.setUTCHours(0, 0, 0, 0);
-  return calendarYearsAfter(today.getTime() - 8 * 3600_000, -5);
+  return calendarYearsAfter(today.getTime() - 8 * 3_600_000, -5);
 }
 
 function batchCodes(maximum: number) {

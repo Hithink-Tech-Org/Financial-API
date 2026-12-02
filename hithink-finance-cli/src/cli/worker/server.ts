@@ -58,9 +58,9 @@ function request(frame: Frame): RunRequest {
     typeof frame.deadline !== 'number' ||
     !Number.isFinite(frame.deadline)
   )
-    throw Error('Invalid worker request.');
+    throw new Error('Invalid worker request.');
   const tty = frame.tty as Record<string, unknown>;
-  if (!path.isAbsolute(frame.cwd)) throw Error('Worker working directory must be absolute.');
+  if (!path.isAbsolute(frame.cwd)) throw new Error('Worker working directory must be absolute.');
   if (
     typeof tty.stdout !== 'boolean' ||
     typeof tty.stderr !== 'boolean' ||
@@ -68,9 +68,9 @@ function request(frame: Frame): RunRequest {
     Number(tty.columns) < 4 ||
     Number(tty.columns) > 10000
   )
-    throw Error('Invalid worker terminal.');
+    throw new Error('Invalid worker terminal.');
   if (frame.argv.includes('--api-key-stdin') && Buffer.byteLength(frame.stdin) > 16 * 1024)
-    throw Error('Worker input exceeds the key limit.');
+    throw new Error('Worker input exceeds the key limit.');
   return {
     id: frame.id,
     argv: frame.argv as string[],
@@ -109,7 +109,7 @@ export async function startWorker(
       try {
         const info = await lstat(socketPath);
         if (!info.isSocket() || info.uid !== process.getuid?.())
-          throw Error('Unsafe worker socket.');
+          throw new Error('Unsafe worker socket.');
         await rm(socketPath);
       } catch (error) {
         if (fileCode(error) !== 'ENOENT') throw error;
@@ -197,7 +197,7 @@ export async function startWorker(
           !(await currentOwner()) ||
           (await identity(paths.packageRoot, job.env, job.cwd))?.id !== paths.id
         )
-          throw Error('Worker request does not match this instance.');
+          throw new Error('Worker request does not match this instance.');
         const output = outputChannel(socket, 'stdout', job.id),
           error = outputChannel(socket, 'stderr', job.id);
         Object.assign(output.stream, { isTTY: job.tty.stdout, columns: job.tty.columns });
@@ -230,11 +230,11 @@ export async function startWorker(
         clearTimeout(idle);
         try {
           await send(socket, { t: 'accepted', id: job.id });
-        } catch (failure) {
+        } catch (error_) {
           pending--;
           controllers.delete(controller);
           armIdle();
-          throw failure;
+          throw error_;
         }
         let executing = false;
         let hard: ReturnType<typeof setTimeout> | undefined;

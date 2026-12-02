@@ -45,8 +45,8 @@ function candleColors(theme) {
 function histogramPoints(bars, theme) {
   return bars.map(({ time, volume, values: [open, close] }) => {
     if (!Number.isFinite(volume)) return { time };
-    const color = open == null || close == null || close === open ? theme.volumeFlat
-      : close > open ? theme.volumeUp : theme.volumeDown;
+    let color = theme.volumeFlat;
+    if (open != null && close != null && close !== open) color = close > open ? theme.volumeUp : theme.volumeDown;
     return { time, value: volume, color };
   });
 }
@@ -66,7 +66,8 @@ function tickLabel(time, tick) {
 function priceText(value, field, formatter) {
   if (!Number.isFinite(value)) return '—';
   if (['percent', 'ratio'].includes(field.format)) return formatValue(value, field);
-  return `${formatter.format(value)}${field.unit ? ` ${field.unit}` : ''}`;
+  const unit = field.unit ? ' ' + field.unit : '';
+  return `${formatter.format(value)}${unit}`;
 }
 
 function MarketPlot({ bars, fields, volume, title, symbols, group, onSymbol }) {
@@ -170,8 +171,11 @@ function MarketPlot({ bars, fields, volume, title, symbols, group, onSymbol }) {
     }
   }, [bars, hasCandles, hasSeconds, hasVolume, indexed, intraday, latest, precision, volume]);
 
-  const tone = !validCandle(reading) ? undefined
-    : reading.values[1] > reading.values[0] ? 'hf-rise' : reading.values[1] < reading.values[0] ? 'hf-fall' : undefined;
+  let tone;
+  if (validCandle(reading)) {
+    if (reading.values[1] > reading.values[0]) tone = 'hf-rise';
+    else if (reading.values[1] < reading.values[0]) tone = 'hf-fall';
+  }
   return h('div', { className: 'hf-plot hf-kline', 'data-hf-kline': true },
     h('div', { className: 'hf-kline-toolbar' },
       symbols.length > 1 ? h('select', { 'aria-label': '选择行情标的', value: group,

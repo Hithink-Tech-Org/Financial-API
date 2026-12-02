@@ -1,6 +1,6 @@
 {
   "protocolVersion": "1",
-  "cliVersion": "0.2.6",
+  "cliVersion": "0.2.7",
   "files": {
     "hithink-finance-data/SKILL.md": "df6c6bcce7813397ec61bcb20372659b31546597d3f2e512a66e23d29286fa7c",
     "hithink-finance-data/references/data-clean.md": "85b7ebdaab5e76d9d7449d68f68de6c5c5a3d31a624af3f54be1078d67690368",

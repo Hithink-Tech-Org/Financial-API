@@ -90,12 +90,10 @@ export function waitForChild(
   child: ChildProcess,
   signalOrOptions?: AbortSignal | WaitForChildOptions,
 ): Promise<number> {
-  const options: WaitForChildOptions =
-    signalOrOptions === undefined
-      ? {}
-      : 'aborted' in signalOrOptions
-        ? { signal: signalOrOptions }
-        : signalOrOptions;
+  let options: WaitForChildOptions;
+  if (signalOrOptions === undefined) options = {};
+  else if ('aborted' in signalOrOptions) options = { signal: signalOrOptions };
+  else options = signalOrOptions;
   const signal = options.signal;
   const killGraceMs = options.killGraceMs ?? 2_000;
   return new Promise((resolve, reject) => {

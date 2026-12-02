@@ -47,6 +47,10 @@ function maintenanceError(error) {
   return dataError('FINANCE_DATA_FAILED', '本地数据操作失败。请检查数据库、磁盘空间和账号权限后重试。');
 }
 
+function statePath(root, databasePath) {
+  return join(root, createHash('sha256').update(databaseIdentity(databasePath)).digest('hex') + '.json');
+}
+
 export function createDataManagement({ cli, signal, userHome = homedir(), now = Date.now }) {
   const pending = new Set();
   const completed = new Map();
@@ -82,10 +86,6 @@ export function createDataManagement({ cli, signal, userHome = homedir(), now = 
       return resolve(parent, basename(configured));
     });
     return path;
-  }
-
-  function statePath(root, databasePath) {
-    return join(root, createHash('sha256').update(databaseIdentity(databasePath)).digest('hex') + '.json');
   }
 
   async function inspect(databasePath) {
@@ -173,6 +173,13 @@ export function createDataManagement({ cli, signal, userHome = homedir(), now = 
     if (completed.get(filename) === receipt) completed.delete(filename);
   }
 
+  async function skipScheduledSlot(state, slot) {
+    const settings = await schedule();
+    const alreadySynced = [state.lastSync?.startedAt, state.lastSync?.finishedAt].some((time) =>
+      Number.isFinite(time) && dayFormat.format(time) + ' ' + timeFormat.format(time) === slot);
+    return state.scheduledSlot === slot || alreadySynced || !settings.enabled || settings.time !== slot.slice(-5);
+  }
+
   async function startJob(action, slot, expectedDatabasePath) {
     if (!dataActions.includes(action)) throw dataError('FINANCE_DATA_ACTION', '本地数据操作无效。');
     const [databasePath, root] = await Promise.all([database(), storage(true)]);
@@ -189,13 +196,7 @@ export function createDataManagement({ cli, signal, userHome = homedir(), now = 
     const data = await inspect(databasePath);
     const job = await writeLocked(root, signal, async () => {
       const state = await readJson(filename, {});
-      if (slot) {
-        const settings = await schedule();
-        const alreadySynced = [state.lastSync?.startedAt, state.lastSync?.finishedAt].some((time) =>
-          Number.isFinite(time) && dayFormat.format(time) + ' ' + timeFormat.format(time) === slot);
-        if (state.scheduledSlot === slot || alreadySynced || !settings.enabled || settings.time !== slot.slice(-5))
-          return null;
-      }
+      if (slot && await skipScheduledSlot(state, slot)) return null;
       if (activeJob(state.active, now())) {
         if (slot) return null;
         throw busy();
@@ -236,7 +237,7 @@ export function createDataManagement({ cli, signal, userHome = homedir(), now = 
   }
 
   async function close() {
-    while (pending.size > 0) await Promise.allSettled([...pending]);
+    while (pending.size > 0) await Promise.allSettled(pending);
     await Promise.allSettled([...completed.keys()].map(flushReceipt));
   }
 

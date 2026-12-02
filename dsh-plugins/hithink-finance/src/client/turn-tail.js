@@ -3,7 +3,7 @@ import { recordedResult } from './view-state.js';
 export const financeTurnKey = 'hithink-finance.results';
 export const renderToolName = 'hithink_finance_render';
 const saveToolName = 'hithink_finance_workbench_import';
-const toolNames = ['hithink_finance', renderToolName, saveToolName];
+const toolNames = new Set(['hithink_finance', renderToolName, saveToolName]);
 
 function savedBoard(call, message) {
   try {
@@ -22,7 +22,7 @@ export const financeTurnResults = {
   kind: financeTurnKey,
   match(event) {
     if (event.type === 'turn/start') return { id: String(event.data.turn), role: 'start' };
-    if ((event.type === 'tool/call' && toolNames.includes(event.data.name)) || event.type === 'tool/result') {
+    if ((event.type === 'tool/call' && toolNames.has(event.data.name)) || event.type === 'tool/result') {
       return { id: String(event.data.turn), role: 'update' };
     }
     return null;

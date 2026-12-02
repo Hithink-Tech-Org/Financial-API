@@ -7,8 +7,8 @@ const presentation = fileURLToPath(new URL('../../skills/hithink-finance-dsh/SKI
 async function readSkill(path) {
   const markdown = await readFile(path, 'utf8');
   const header = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/u.exec(markdown);
-  const name = header?.[1].match(/^name: ([a-z0-9-]+)\s*$/mu)?.[1];
-  const raw = header?.[1].match(/^description: ([^\r\n]+)$/mu)?.[1].trim();
+  const name = /^name: ([a-z0-9-]+)\s*$/mu.exec(header?.[1] ?? '')?.[1];
+  const raw = /^description: ([^\r\n]+)$/mu.exec(header?.[1] ?? '')?.[1].trim();
   const description = raw?.startsWith("'") && raw.endsWith("'")
     ? raw.slice(1, -1).replaceAll("''", "'") : raw;
   const directory = dirname(path);

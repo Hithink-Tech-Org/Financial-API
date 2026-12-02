@@ -42,6 +42,26 @@ interface AuthOptions {
 const apiKeyHint =
   'Get an API key at https://fuyao.aicubes.cn/admin/, then run `hithink-finance auth login` and paste it into the hidden prompt. In non-interactive shells, use `hithink-finance auth login --api-key-stdin`.';
 
+async function loginApiKey(options: AuthOptions, context: CliContext): Promise<string> {
+  if (options.apiKey !== undefined) return options.apiKey;
+  if (options.apiKeyStdin)
+    return readStdin(process.stdin, {
+      stripFinalNewlines: true,
+      signal: context.signal,
+      maxBytes: 16 * 1024,
+    });
+  if (options.input === false)
+    throw new CliError({
+      code: 'CLI_MISSING_ARGUMENT',
+      category: 'validation',
+      message: 'API key input is required.',
+      hint: apiKeyHint,
+      retryable: false,
+      exitCode: 2,
+    });
+  return readHiddenApiKey(context);
+}
+
 /**
  * 交互式隐藏 API Key 输入
  *
@@ -120,6 +140,33 @@ export async function readHiddenApiKey(
   }
 }
 
+async function runOAuthLogin(options: AuthOptions, context: CliContext): Promise<void> {
+  const humanProgress =
+    !options.background &&
+    context.stderr.isTTY === true &&
+    (context.format === 'table' || (context.format === 'auto' && context.stdout.isTTY === true));
+  if (humanProgress)
+    context.stderr.write(localizeText(context.language, 'Preparing sign-in...') + '\n');
+  let lastProgress: string | undefined;
+  await startOAuthLogin({
+    background: options.background === true,
+    noBrowser: options.browser === false,
+    signal: context.signal,
+    output: (url) => context.stdout.write(url + '\n'),
+    language: context.language,
+    progress: (phase) => {
+      const message =
+        phase === 'waiting'
+          ? 'Complete sign-in and approval in your browser.'
+          : 'Completing sign-in...';
+      if (humanProgress && message !== lastProgress) {
+        context.stderr.write(localizeText(context.language, message) + '\n');
+        lastProgress = message;
+      }
+    },
+  });
+}
+
 export function registerAuthCommands(
   program: Command,
   context: CliContext,
@@ -167,31 +214,7 @@ export function registerAuthCommands(
       options.method ??
       (hasKey ? 'api-key' : await provider.loginMethod(options.profile ?? 'default'));
     if (method === 'oauth') {
-      const humanProgress =
-        !options.background &&
-        context.stderr.isTTY === true &&
-        (context.format === 'table' ||
-          (context.format === 'auto' && context.stdout.isTTY === true));
-      if (humanProgress)
-        context.stderr.write(localizeText(context.language, 'Preparing sign-in...') + '\n');
-      let lastProgress: string | undefined;
-      await startOAuthLogin({
-        background: options.background === true,
-        noBrowser: options.browser === false,
-        signal: context.signal,
-        output: (url) => context.stdout.write(url + '\n'),
-        language: context.language,
-        progress: (phase) => {
-          const message =
-            phase === 'waiting'
-              ? 'Complete sign-in and approval in your browser.'
-              : 'Completing sign-in...';
-          if (humanProgress && message !== lastProgress) {
-            context.stderr.write(localizeText(context.language, message) + '\n');
-            lastProgress = message;
-          }
-        },
-      });
+      await runOAuthLogin(options, context);
       if (options.background) return;
     } else {
       if (options.background)
@@ -199,26 +222,7 @@ export function registerAuthCommands(
           'CLI_CONFLICTING_ARGUMENTS',
           'Background authorization is available for OAuth.',
         );
-      let apiKey: string;
-      if (options.apiKey !== undefined) apiKey = options.apiKey;
-      else if (options.apiKeyStdin)
-        apiKey = await readStdin(process.stdin, {
-          stripFinalNewlines: true,
-          signal: context.signal,
-          maxBytes: 16 * 1024,
-        });
-      else {
-        if (options.input === false)
-          throw new CliError({
-            code: 'CLI_MISSING_ARGUMENT',
-            category: 'validation',
-            message: 'API key input is required.',
-            hint: apiKeyHint,
-            retryable: false,
-            exitCode: 2,
-          });
-        apiKey = await readHiddenApiKey(context);
-      }
+      const apiKey = await loginApiKey(options, context);
       await provider.login({ profile: options.profile ?? 'default', apiKey });
     }
     const result = await provider.status();

@@ -5,6 +5,13 @@ import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+function releaseExecutable(tool) {
+  const directory = process.env.HITHINK_FINANCE_RELEASE_TOOL_DIR;
+  if (directory === undefined) return tool;
+  assert(path.isAbsolute(directory), 'Expected an absolute release tool directory.');
+  return path.join(directory, tool);
+}
+
 export const releaseReceiptFile = 'release-package.json';
 
 export function assertReleaseRef(version, tag, head, workflowSha, workflowRef, tagPrefix = 'v') {
@@ -76,14 +83,14 @@ export function assertReleaseArtifact(directory, pkg, source) {
   assert(
     source.repository &&
       /^[a-f0-9]{40}$/u.test(source.sha) &&
-      /^[1-9][0-9]*$/u.test(source.runId) &&
-      /^[1-9][0-9]*$/u.test(source.runAttempt),
+      /^[1-9]\d*$/u.test(source.runId) &&
+      /^[1-9]\d*$/u.test(source.runAttempt),
     'Missing release validation identity.',
   );
   const filename = `${pkg.name.replace(/^@/u, '').replace('/', '-')}-${pkg.version}.tgz`;
   assert.deepEqual(
-    readdirSync(directory).sort(),
-    [releaseReceiptFile, filename].sort(),
+    new Set(readdirSync(directory)),
+    new Set([releaseReceiptFile, filename]),
     'Expected exactly the verified tarball and its release receipt.',
   );
   const receiptPath = path.join(directory, releaseReceiptFile);
@@ -100,7 +107,7 @@ export function assertReleaseArtifact(directory, pkg, source) {
   assert.equal(receipt.version, pkg.version, 'Artifact package version mismatch.');
   assert.equal(receipt.integrity, tarballIntegrity(tarball), 'Artifact integrity mismatch.');
   const embedded = JSON.parse(
-    execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], {
+    execFileSync(releaseExecutable('tar'), ['-xOzf', tarball, 'package/package.json'], {
       encoding: 'utf8',
       windowsHide: true,
       maxBuffer: 64 * 1024,
@@ -126,7 +133,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const plugin = pkg.name === '@hithink-tech/dsh-finance';
   assert(plugin || pkg.name === '@hithink-tech/hithink-finance-cli', 'Unknown release package.');
   if (mode === 'ref') {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const head = execFileSync(releaseExecutable('git'), ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim();
     assertReleaseRef(
       pkg.version,
       process.env.RELEASE_TAG,
@@ -164,5 +173,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`dist_tag=${pkg.version.split('+', 1)[0].includes('-') ? 'next' : 'latest'}`);
   } else if (mode === 'integrity') {
     assertRegistryIntegrity(JSON.parse(readFileSync(file, 'utf8')), process.env.RELEASE_INTEGRITY);
-  } else throw Error('Expected ref, ci, artifact, registry or integrity mode.');
+  } else throw new Error('Expected ref, ci, artifact, registry or integrity mode.');
 }

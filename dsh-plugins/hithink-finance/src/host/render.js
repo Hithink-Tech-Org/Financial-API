@@ -53,7 +53,8 @@ function readPath(value, path) {
 function getRows(source, path) {
   const envelope = cliEnvelope(source);
   if (envelope && !source.ok) throw invalid('结果表示 CLI 执行失败，请先检查原命令。');
-  const value = path !== undefined ? readPath(source, path) : envelope ? source.data : source;
+  const data = envelope ? source.data : source;
+  const value = path !== undefined ? readPath(source, path) : data;
   if (Array.isArray(value)) return value;
   if (Array.isArray(value?.item)) return value.item;
   if (record(value)) return [value];
@@ -93,56 +94,7 @@ function displayContext(input, source) {
   return result;
 }
 
-function normalizeView(input, source) {
-  const { template, rowsPath, fields, series, x, custom } = input;
-  if (!TEMPLATES.includes(template)) throw invalid('template 应为工具列出的展示模板。');
-  if (!Array.isArray(fields) || fields.length < 1 || fields.length > 24) {
-    throw invalid('fields 应包含 1 到 24 个显示字段。');
-  }
-  const keys = new Set();
-  const columns = fields.map(({ key, path, label, format, unit }) => {
-    shortText(key, 'fields.key', 128);
-    if (keys.has(key)) throw invalid('fields.key 应互不重复。');
-    keys.add(key);
-    if (format !== undefined && !FORMATS.includes(format)) throw invalid('请使用工具列出的字段格式。');
-    if (path !== undefined) readPath(undefined, path);
-    return {
-      key,
-      ...(label === undefined ? {} : { label: shortText(label, 'fields.label') }),
-      ...(unit === undefined ? {} : { unit: shortText(unit, 'fields.unit', 32) }),
-      ...(format === undefined ? {} : { format }),
-    };
-  });
-  if (x !== undefined && !keys.has(x)) throw invalid('x 应引用 fields.key。');
-  if (series !== undefined) {
-    if (!Array.isArray(series) || series.length < 1 || series.length > 8 ||
-        series.some(({ key, groupBy }) => !keys.has(key) || (groupBy !== undefined && !keys.has(groupBy)))) {
-      throw invalid('series 应包含 1 到 8 个序列，key 和 groupBy 应引用 fields.key。');
-    }
-    for (const { label } of series) if (label !== undefined) shortText(label, 'series.label');
-  }
-  const view = {
-    version: 1,
-    template,
-    ...(input.title === undefined ? {} : { title: shortText(input.title, 'title') }),
-    ...displayContext(input, source),
-    ...(x === undefined ? {} : { x }),
-    ...(series === undefined ? {} : { series }),
-    fields: columns,
-    rows: [],
-  };
-  if (template === 'custom') {
-    if (typeof custom?.source !== 'string' || !custom.source.trim() || Buffer.byteLength(custom.source) > MAX_SOURCE_BYTES) {
-      throw invalid('custom.source 应为不超过 32 KiB 的 JavaScript 函数定义。');
-    }
-    if (custom.height !== undefined && (!Number.isInteger(custom.height) || custom.height < 160 || custom.height > 640)) {
-      throw invalid('custom.height 应为 160 到 640 之间的整数。');
-    }
-    view.custom = { source: custom.source, ...(custom.height === undefined ? {} : { height: custom.height }) };
-  } else if (custom !== undefined) throw invalid('custom 配置用于 custom 模板。');
-
-  const rows = getRows(source, rowsPath);
-  view.rowCount = rows.length;
+function projectRows(view, fields, rows) {
   let bytes = Buffer.byteLength(JSON.stringify({ ...view, truncated: false })) + 1;
   let clippedCells = false;
   for (const row of rows.slice(0, MAX_ROWS)) {
@@ -161,6 +113,69 @@ function normalizeView(input, source) {
     view.rows.push(projected);
   }
   view.truncated = view.rows.length < rows.length || clippedCells;
+}
+
+function customView(custom) {
+  if (typeof custom?.source !== 'string' || !custom.source.trim() || Buffer.byteLength(custom.source) > MAX_SOURCE_BYTES) {
+    throw invalid('custom.source 应为不超过 32 KiB 的 JavaScript 函数定义。');
+  }
+  if (custom.height !== undefined && (!Number.isInteger(custom.height) || custom.height < 160 || custom.height > 640)) {
+    throw invalid('custom.height 应为 160 到 640 之间的整数。');
+  }
+  return { source: custom.source, ...(custom.height === undefined ? {} : { height: custom.height }) };
+}
+
+function normalizeFields(fields) {
+  const keys = new Set();
+  const columns = fields.map(({ key, path, label, format, unit }) => {
+    shortText(key, 'fields.key', 128);
+    if (keys.has(key)) throw invalid('fields.key 应互不重复。');
+    keys.add(key);
+    if (format !== undefined && !FORMATS.includes(format)) throw invalid('请使用工具列出的字段格式。');
+    if (path !== undefined) readPath(undefined, path);
+    return {
+      key,
+      ...(label === undefined ? {} : { label: shortText(label, 'fields.label') }),
+      ...(unit === undefined ? {} : { unit: shortText(unit, 'fields.unit', 32) }),
+      ...(format === undefined ? {} : { format }),
+    };
+  });
+  return { keys, columns };
+}
+
+function validateSeries(series, keys) {
+  if (!Array.isArray(series) || series.length < 1 || series.length > 8 ||
+      series.some(({ key, groupBy }) => !keys.has(key) || (groupBy !== undefined && !keys.has(groupBy)))) {
+    throw invalid('series 应包含 1 到 8 个序列，key 和 groupBy 应引用 fields.key。');
+  }
+  for (const { label } of series) if (label !== undefined) shortText(label, 'series.label');
+}
+
+function normalizeView(input, source) {
+  const { template, rowsPath, fields, series, x, custom } = input;
+  if (!TEMPLATES.includes(template)) throw invalid('template 应为工具列出的展示模板。');
+  if (!Array.isArray(fields) || fields.length < 1 || fields.length > 24) {
+    throw invalid('fields 应包含 1 到 24 个显示字段。');
+  }
+  const { keys, columns } = normalizeFields(fields);
+  if (x !== undefined && !keys.has(x)) throw invalid('x 应引用 fields.key。');
+  if (series !== undefined) validateSeries(series, keys);
+  const view = {
+    version: 1,
+    template,
+    ...(input.title === undefined ? {} : { title: shortText(input.title, 'title') }),
+    ...displayContext(input, source),
+    ...(x === undefined ? {} : { x }),
+    ...(series === undefined ? {} : { series }),
+    fields: columns,
+    rows: [],
+  };
+  if (template === 'custom') view.custom = customView(custom);
+  else if (custom !== undefined) throw invalid('custom 配置用于 custom 模板。');
+
+  const rows = getRows(source, rowsPath);
+  view.rowCount = rows.length;
+  projectRows(view, fields, rows);
   return view;
 }
 

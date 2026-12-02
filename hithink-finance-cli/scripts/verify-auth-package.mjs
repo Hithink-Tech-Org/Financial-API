@@ -10,8 +10,10 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
 const run = promisify(execFile);
-if (!process.env.npm_execpath) throw Error('Run through npm run verify:auth-package.');
+if (!process.env.npm_execpath) throw new Error('Run through npm run verify:auth-package.');
 const root = await mkdtemp(path.join(os.tmpdir(), 'finance-package-'));
+assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()));
+assert(path.basename(root).startsWith('finance-package-'));
 const home = path.join(root, 'user');
 await mkdir(home);
 const key = randomUUID();
@@ -35,7 +37,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 const original = os.userInfo;
-os.userInfo = (...args) => { if(process.env.TEST_AUTH_HOME_FAILURE) throw Error('unavailable OS home'); return {...original(...args), homedir: process.env.TEST_AUTH_USER}; };
+os.userInfo = (...args) => { if(process.env.TEST_AUTH_HOME_FAILURE) throw new Error('unavailable OS home'); return {...original(...args), homedir: process.env.TEST_AUTH_USER}; };
 syncBuiltinESMExports();
 const {KeyringCredentialStore} = await import(pathToFileURL(path.join(process.env.TEST_PACKAGE, 'dist/infrastructure/credentials/keyring.js')).href);
 KeyringCredentialStore.prototype.supportsPersistentStorage = () => false;
@@ -97,7 +99,7 @@ try {
         { env: childEnv, cwd: root, windowsHide: true, timeout: 20000 },
         (error, stdout, stderr) => {
           assert(!`${stdout}${stderr}`.includes(key));
-          if (error && !options.failure) reject(error);
+          if (error instanceof Error && !options.failure) reject(error);
           else resolve({ stdout, stderr, code: error?.code ?? 0 });
         },
       );
@@ -136,10 +138,5 @@ try {
   );
 } finally {
   await new Promise((resolve) => server.close(resolve));
-  if (
-    path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) ||
-    !path.basename(root).startsWith('finance-package-')
-  )
-    throw Error('Unexpected package verification temporary directory.');
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

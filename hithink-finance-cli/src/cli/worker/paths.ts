@@ -80,10 +80,10 @@ function cwdBound(env: NodeJS.ProcessEnv): boolean {
     /(?:^|\s)(?:-r|--(?:require|import|loader|experimental-loader|openssl-config|icu-data-dir|env-file|env-file-if-exists|redirect-warnings|diagnostic-dir|report-directory|cpu-prof-dir|heap-prof-dir))(?:=|\s|$)/u.test(
       env.NODE_OPTIONS ?? '',
     ) ||
-    (env.PATH !== undefined &&
-      env.PATH.split(path.delimiter).some(
-        (value) => !path.isAbsolute(value.replace(/^"|"$/gu, '')),
-      ))
+    (env.PATH?.split(path.delimiter).some(
+      (value) => !path.isAbsolute(value.replace(/^"|"$/gu, '')),
+    ) ??
+      false)
   );
 }
 export function requestEnvironment(env: NodeJS.ProcessEnv, cwd = process.cwd()): NodeJS.ProcessEnv {
@@ -170,9 +170,10 @@ export async function identity(
   };
 }
 export function endpoint(paths: WorkerIdentity, instance: string): string {
-  if (process.platform === 'win32') return `\\\\.\\pipe\\hithink-finance-${paths.id}-${instance}`;
+  if (process.platform === 'win32')
+    return String.raw`\\.\pipe\hithink-finance-${paths.id}-${instance}`;
   const socket = path.join(paths.root, `s-${instance.slice(0, 12)}`);
-  if (Buffer.byteLength(socket) > 100) throw Error('Worker socket path is too long.');
+  if (Buffer.byteLength(socket) > 100) throw new Error('Worker socket path is too long.');
   return socket;
 }
 export async function readRecord(paths: WorkerIdentity): Promise<WorkerRecord | undefined> {

@@ -338,7 +338,7 @@ export function environmentSkillSelection(
   const raw = env.HITHINK_FINANCE_SKILLS_AGENTS;
   if (raw === undefined) return {};
   const values = raw.split(',').map((value) => value.trim());
-  if (values.length === 0 || values.some((value) => value === ''))
+  if (values.length === 0 || values.includes(''))
     throw new Error(
       'HITHINK_FINANCE_SKILLS_AGENTS must be auto or a non-empty comma-separated Agent list.',
     );

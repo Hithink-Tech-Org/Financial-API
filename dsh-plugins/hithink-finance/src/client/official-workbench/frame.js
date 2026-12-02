@@ -1,8 +1,10 @@
+import { frameParentOrigin } from '../frame-origin.js';
+
 export const officialBoardChannel = 'hithink-finance:official-board';
 
 export function acceptsOfficialBoardPort(event, frame, token) {
-  return Boolean(frame) && event.source === frame && event.origin === 'null'
-    && event.data?.type === officialBoardChannel && event.data?.token === token
+  if (event.origin !== 'null' || !frame || event.source !== frame) return false;
+  return event.data?.type === officialBoardChannel && event.data?.token === token
     && event.ports.length === 1;
 }
 
@@ -12,8 +14,9 @@ export function officialBoardDocument({ html, stylesheet, runtime, token, params
     "default-src 'none'", "style-src 'unsafe-inline'", "img-src data:", "base-uri 'none'",
     "form-action 'none'", `script-src 'nonce-${token}'`,
   ].join('; ');
-  const settings = JSON.stringify({ token, params, withNavigation }).replaceAll('<', '\\u003c');
-  const boot = `<script nonce="${token}">${runtime.replace(/<\/script/gi, '<\\/script')}
+  const settings = JSON.stringify({ token, params, withNavigation, parentOrigin: frameParentOrigin() }).replaceAll('<', String.raw`\u003c`);
+  const escapedRuntime = runtime.replace(/<\/script/gi, String.raw`<\/script`);
+  const boot = `<script nonce="${token}">${escapedRuntime}
 HithinkFinanceBoard.startOfficialBoard(${settings});</script>`;
   return html
     .replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`)
@@ -29,6 +32,7 @@ export function connectOfficialBoard({ frame, token, load, onParams, onHeight, o
   let mostRecent = 0;
   const abort = () => pending?.abort();
   function connect(event) {
+    if (event.origin !== 'null') return;
     if (port || !acceptsOfficialBoardPort(event, frame.contentWindow, token)) return;
     port = event.ports[0];
     window.removeEventListener('message', connect);

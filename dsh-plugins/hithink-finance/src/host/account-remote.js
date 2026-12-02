@@ -32,23 +32,27 @@ const confirmation = codec('confirmation', (value) => value === true);
 const key = codec('key', (value) => typeof value === 'string' && value.length <= 16 * 1024);
 const methodName = codec('method', (value) => value === 'oauth' || value === 'api-key');
 
+function invocation(method, parameters, streamed) {
+  return {
+    id: `${packageName}#${accountNamespace}/${method}`,
+    service: accountNamespace,
+    namespace: accountNamespace,
+    method,
+    ...(streamed ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
+    invocation: { kind: 'direct' },
+    parameters: parameters.map(([name, input]) => ({ name, wire: name, source: 'json', codec: input })),
+    result,
+  };
+}
+
 const descriptors = [
-  ['status', []],
-  ['start', [['requesterId', identifier]], true],
-  ['cancel', [['requesterId', identifier], ['attemptId', identifier]]],
-  ['loginApiKey', [['key', key]]],
-  ['selectMethod', [['method', methodName]]],
-  ['logout', [['confirm', confirmation]]],
-].map(([method, parameters, streamed]) => ({
-  id: `${packageName}#${accountNamespace}/${method}`,
-  service: accountNamespace,
-  namespace: accountNamespace,
-  method,
-  ...(streamed ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
-  invocation: { kind: 'direct' },
-  parameters: parameters.map(([name, input]) => ({ name, wire: name, source: 'json', codec: input })),
-  result,
-}));
+  invocation('status', []),
+  invocation('start', [['requesterId', identifier]], true),
+  invocation('cancel', [['requesterId', identifier], ['attemptId', identifier]]),
+  invocation('loginApiKey', [['key', key]]),
+  invocation('selectMethod', [['method', methodName]]),
+  invocation('logout', [['confirm', confirmation]]),
+];
 
 export const accountRemote = { package: packageName, descriptors };
 export const accountHost = {

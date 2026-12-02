@@ -1,8 +1,38 @@
+import { frameParentOrigin } from './frame-origin.js';
+
 const channel = 'hithink-finance:workbench';
 const pagePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
 const documentStart = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
 const allowedTags = new Set(('a abbr article aside b blockquote br button canvas caption code col colgroup dd details div dl dt em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr i img input label legend li main mark meter nav ol optgroup option output p picture pre progress s section select small span strong style sub summary sup table tbody td textarea tfoot th thead time tr u ul svg g path circle ellipse line polyline polygon rect text tspan defs clippath lineargradient radialgradient stop title').split(' '));
 const allowedAttributes = new Set(('id class style title role lang dir hidden open type disabled value checked selected min max step minlength maxlength rows cols placeholder for name multiple readonly width height colspan rowspan scope datetime alt viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray fill-opacity stroke-opacity opacity transform d x y cx cy r rx ry x1 y1 x2 y2 points dx dy font-size text-anchor offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio clip-path').split(' '));
+
+function retainInlineScript(element, tag) {
+  if (tag !== 'script' || element.namespaceURI !== 'http://www.w3.org/1999/xhtml'
+    || element.hasAttribute('src')) return false;
+  const type = element.type.trim().toLowerCase();
+  if (!['', 'text/javascript', 'application/javascript', 'module'].includes(type)) return false;
+  for (const { name } of Array.from(element.attributes)) element.removeAttribute(name);
+  if (type === 'module') element.type = 'module';
+  return true;
+}
+
+function permitsAttribute(tag, key, value, interactive) {
+  if (allowedAttributes.has(key) || key.startsWith('aria-') || key.startsWith('data-')) return true;
+  if (interactive && key.startsWith('on')) return true;
+  if (tag === 'a' && key === 'href') return /^#[^\s]*$/.test(value);
+  return tag === 'img' && key === 'src' && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(value);
+}
+
+function cleanAttributes(element, tag, interactive) {
+  let scriptsRemoved = 0;
+  for (const { name, value } of Array.from(element.attributes)) {
+    const key = name.toLowerCase();
+    if (permitsAttribute(tag, key, value, interactive)) continue;
+    if (key.startsWith('on')) scriptsRemoved++;
+    element.removeAttribute(name);
+  }
+  return scriptsRemoved;
+}
 
 function cleanHtml(source, interactive = false) {
   const template = document.createElement('template');
@@ -10,28 +40,13 @@ function cleanHtml(source, interactive = false) {
   let scriptsRemoved = 0;
   for (const element of template.content.querySelectorAll('*')) {
     const tag = element.localName.toLowerCase();
-    if (interactive && tag === 'script' && element.namespaceURI === 'http://www.w3.org/1999/xhtml'
-      && !element.hasAttribute('src') && ['', 'text/javascript', 'application/javascript', 'module'].includes(element.type.trim().toLowerCase())) {
-      const module = element.type.trim().toLowerCase() === 'module';
-      for (const { name } of Array.from(element.attributes)) element.removeAttribute(name);
-      if (module) element.type = 'module';
-      continue;
-    }
+    if (interactive && retainInlineScript(element, tag)) continue;
     if (!allowedTags.has(tag) || (tag === 'style' && element.namespaceURI !== 'http://www.w3.org/1999/xhtml')) {
       if (tag === 'script' && element.id !== 'hithink-finance-data') scriptsRemoved++;
       element.remove();
       continue;
     }
-    for (const { name, value } of Array.from(element.attributes)) {
-      const key = name.toLowerCase();
-      const localAnchor = tag === 'a' && key === 'href' && /^#[^\s]*$/.test(value);
-      const embeddedImage = tag === 'img' && key === 'src' && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(value);
-      const localHandler = interactive && key.startsWith('on');
-      if (!localAnchor && !embeddedImage && !localHandler && !allowedAttributes.has(key) && !key.startsWith('aria-') && !key.startsWith('data-')) {
-        if (key.startsWith('on')) scriptsRemoved++;
-        element.removeAttribute(name);
-      }
-    }
+    scriptsRemoved += cleanAttributes(element, tag, interactive);
     if (tag === 'input' && !['text', 'number', 'date', 'search', 'range', 'checkbox', 'radio'].includes(element.type)) element.type = 'text';
   }
   return { html: template.innerHTML, scriptsRemoved };
@@ -41,7 +56,7 @@ export function buildPageDocument(source, token) {
   const { html, scriptsRemoved } = cleanHtml(source);
   const scriptSource = token ? `'nonce-${token}'` : "'none'";
   const bindingScript = token
-    ? `<script nonce="${token}">(${bindDocument})(${JSON.stringify(token)},${JSON.stringify(channel)});</script>`
+    ? `<script nonce="${token}">(${bindDocument})(${JSON.stringify(token)},${JSON.stringify(channel)},${JSON.stringify(frameParentOrigin())});</script>`
     : '';
   return {
     scriptsRemoved,
@@ -65,12 +80,12 @@ export function buildOfficialSample(source) {
 }
 
 export function acceptsFramePort(event, frame, token) {
-  return Boolean(frame) && event.source === frame && event.origin === 'null'
-    && event.data?.type === channel && event.data?.token === token && event.ports.length === 1;
+  if (event.origin !== 'null' || !frame || event.source !== frame) return false;
+  return event.data?.type === channel && event.data?.token === token && event.ports.length === 1;
 }
 
 // Serialized into the isolated HTML frame. Only the nonce-bearing runtime can send requests.
-function bindDocument(token, channel) {
+function bindDocument(token, channel, parentOrigin) {
   const slots = Array.from(document.querySelectorAll('[data-hf-query]'));
   if (!slots.length) return;
   const port = new MessageChannel();
@@ -89,21 +104,25 @@ function bindDocument(token, channel) {
     if (content !== undefined) element.textContent = typeof content === 'object' ? JSON.stringify(content) : String(content);
     return element;
   };
+  function readParams(slot, params) {
+    for (const [key, selector] of Object.entries(json(slot.dataset.hfParams, {}))) {
+      if (typeof selector !== 'string') continue;
+      try {
+        const field = document.querySelector(selector);
+        if (!field?.matches('input, select, textarea') || field.value === '') continue;
+        params[key] = field.type === 'number' || field.type === 'range' ? Number(field.value) : field.value;
+      } catch {
+        // Other declared fields remain usable when one selector is invalid.
+      }
+    }
+  }
+
   function readRequests() {
     const names = new Map();
     for (const slot of slots) {
       const name = slot.dataset.hfQuery;
       const params = names.get(name) ?? Object.create(null);
-      for (const [key, selector] of Object.entries(json(slot.dataset.hfParams, {}))) {
-        if (typeof selector !== 'string') continue;
-        try {
-          const field = document.querySelector(selector);
-          if (!field?.matches('input, select, textarea') || field.value === '') continue;
-          params[key] = field.type === 'number' || field.type === 'range' ? Number(field.value) : field.value;
-        } catch {
-          // Other declared fields remain usable when one selector is invalid.
-        }
-      }
+      readParams(slot, params);
       const days = Number(slot.dataset.hfWindowDays);
       if (Number.isInteger(days) && days > 0 && days <= 400) {
         const now = Date.now();
@@ -206,6 +225,24 @@ function bindDocument(token, channel) {
     return container;
   }
 
+  function valueContent(slot, value) {
+    if (slot.dataset.hfFormat !== 'datetime' || typeof value !== 'number') return make('span', value);
+    const formatted = value > 0 && Number.isFinite(new Date(value).getTime()) ? dateTime.format(value) : '—';
+    return make('span', formatted);
+  }
+
+  function boundContent(slot, response, observers) {
+    if (!response?.ok) return make('p', response?.error?.message || '此数据查询不可用。');
+    const value = pick(response, slot.dataset.hfField || 'data');
+    if (value == null || (Array.isArray(value) && !value.length)) return make('p', '本次查询无匹配数据。');
+    const view = slot.dataset.hfView || 'json';
+    if (view === 'value') return valueContent(slot, value);
+    if (view !== 'table' && view !== 'line') return make('pre', JSON.stringify(value, null, 2));
+    const rows = Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : [];
+    if (!rows.length) return make('p', '返回的数据与此视图绑定不匹配。');
+    return view === 'table' ? table(slot, rows) : chart(slot, rows, observers);
+  }
+
   let observers = [];
   port.port1.onmessage = ({ data }) => {
     if (data.type === 'refresh') return readRequests();
@@ -214,23 +251,7 @@ function bindDocument(token, channel) {
     observers = [];
     for (const slot of slots) {
       const response = data.results[slot.dataset.hfQuery];
-      const field = slot.dataset.hfField || 'data';
-      const value = pick(response, field);
-      const view = slot.dataset.hfView || 'json';
-      let content;
-      if (!response?.ok) content = make('p', response?.error?.message || '此数据查询不可用。');
-      else if (value == null || (Array.isArray(value) && !value.length)) content = make('p', '本次查询无匹配数据。');
-      else if (view === 'table' || view === 'line') {
-        const rows = Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : [];
-        if (!rows.length) content = make('p', '返回的数据与此视图绑定不匹配。');
-        else content = view === 'table' ? table(slot, rows) : chart(slot, rows, observers);
-      } else if (view === 'value') {
-        const formatted = slot.dataset.hfFormat === 'datetime' && typeof value === 'number'
-          ? (value > 0 && Number.isFinite(new Date(value).getTime()) ? dateTime.format(value) : '—')
-          : value;
-        content = make('span', formatted);
-      } else content = make('pre', JSON.stringify(value, null, 2));
-      slot.replaceChildren(content);
+      slot.replaceChildren(boundContent(slot, response, observers));
     }
   };
   document.addEventListener('submit', (event) => { event.preventDefault(); readRequests(); });
@@ -245,5 +266,5 @@ function bindDocument(token, channel) {
     for (const observer of observers) observer.disconnect();
   }, { once: true });
   port.port1.start();
-  parent.postMessage({ type: channel, token }, '*', [port.port2]);
+  parent.postMessage({ type: channel, token }, parentOrigin, [port.port2]);
 }

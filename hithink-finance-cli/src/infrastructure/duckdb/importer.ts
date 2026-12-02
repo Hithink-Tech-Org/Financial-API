@@ -59,7 +59,12 @@ async function parquetColumns(
     path: parquetPath,
   });
   // DESCRIBE 返回的每行第一列是列名
-  return new Set(reader.getRowsJson().map((row) => String(row[0])));
+  return new Set(
+    reader
+      .getRowsJson()
+      .map(([name]) => name)
+      .filter((name): name is string => typeof name === 'string'),
+  );
 }
 
 /**

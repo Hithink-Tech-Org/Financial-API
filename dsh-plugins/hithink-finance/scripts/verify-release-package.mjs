@@ -63,10 +63,10 @@ async function checkHost(prefix) {
     pathToFileURL(path.join(path.dirname(main), 'workbench-templates.js'))
   );
   const samples = workbenchTemplates.filter(({ dataMode }) => dataMode === 'sample');
-  const expectedSamples = bundledExamples().map(({ name }) => `${name}.html`).sort();
+  const expectedSamples = bundledExamples().map(({ name }) => `${name}.html`).sort((left, right) => left.localeCompare(right));
   assert.ok(expectedSamples.length > 0);
   const installedSamples = await readdir(path.join(directory, 'dist', 'workbench-samples'));
-  assert.deepEqual(installedSamples.sort(), expectedSamples);
+  assert.deepEqual(installedSamples.sort((left, right) => left.localeCompare(right)), expectedSamples);
   assert.equal(samples.length, expectedSamples.length);
   for (const { id } of samples) assert.match(await getTemplateSample(id), /<html\b/iu, id);
 
@@ -86,11 +86,11 @@ async function checkHost(prefix) {
         plugin: (service) => services.push(service),
       }),
     });
-    assert.deepEqual([...tools].sort(), ['hithink_finance_render', 'hithink_finance_workbench_import']);
+    assert.deepEqual([...tools].sort((left, right) => left.localeCompare(right)), ['hithink_finance_render', 'hithink_finance_workbench_import']);
     for (const skill of ['hithink-finance-dsh', 'hithink-finance-market']) assert(skills.has(skill));
     assert.equal(services.length, 3);
   } finally {
-    for (const dispose of disposers.reverse()) await dispose();
+    for (const dispose of disposers.toReversed()) await dispose();
   }
 }
 

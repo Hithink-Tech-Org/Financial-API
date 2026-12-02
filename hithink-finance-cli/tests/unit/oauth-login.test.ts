@@ -1,9 +1,13 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, test, vi } from 'vitest';
 import { startOAuthLogin } from '../../src/infrastructure/credentials/oauth-login.js';
+import { validateOAuthProduct } from '../../src/infrastructure/credentials/oauth-client.js';
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn, execFile: vi.fn() }));
-vi.mock('../../src/infrastructure/credentials/oauth-client.js', () => ({ OAuthClient: class {} }));
+vi.mock('../../src/infrastructure/credentials/oauth-client.js', () => ({
+  deliveredOAuthConfig: vi.fn(),
+  validateOAuthProduct: vi.fn(),
+}));
 
 function worker() {
   const child = Object.assign(new EventEmitter(), {
@@ -71,6 +75,15 @@ test('resource connectivity failure identifies the post-authorization stage', as
   child.emit('message', { type: 'ready', url: 'https://auth.example.test/authorize' });
   child.emit('message', { type: 'failure', code: 'UPSTREAM_NETWORK_FAILURE' });
   await checked;
+});
+
+test('rejects unavailable service configuration before spawning the authorization worker', async () => {
+  const failure = new Error('service configuration unavailable');
+  vi.mocked(validateOAuthProduct).mockImplementationOnce(() => {
+    throw failure;
+  });
+  await expect(startOAuthLogin({ noBrowser: true, output: vi.fn() })).rejects.toBe(failure);
+  expect(mocks.spawn).not.toHaveBeenCalled();
 });
 
 test.each(['AUTH_STORAGE_PERMISSIONS', 'AUTH_STORAGE_BUSY', 'AUTH_HOME_UNAVAILABLE'])(

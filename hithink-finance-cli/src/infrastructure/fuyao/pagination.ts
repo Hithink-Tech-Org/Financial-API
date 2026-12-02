@@ -69,7 +69,6 @@ export interface PaginationResult<T> {
  *   ├─ 检查 maxPages 限制：超过则截断标记并退出
  *   ├─ 调用 fetchPage(pageNumber) 获取下一页
  *   ├─ 计算剩余容量：maxRows - items.length（无 maxRows 时为 page.items.length）
- *   ├─ 剩余容量 <= 0：截断标记并退出
  *   ├─ 追加数据（最多 remaining 条）
  *   ├─ 当前页数据超出剩余容量：截断标记并退出
  *   ├─ hasMore === false：正常退出
@@ -118,13 +117,9 @@ export async function paginate<T>(
 
     // 计算本页最多可追加的行数
     const remaining =
-      options.maxRows === undefined ? page.items.length : options.maxRows - items.length;
-
-    // 已达到 maxRows 限制
-    if (remaining <= 0) {
-      truncated = true;
-      break;
-    }
+      options.maxRows === undefined
+        ? page.items.length
+        : Math.max(0, options.maxRows - items.length);
 
     // 追加数据（不超过剩余容量）
     items.push(...page.items.slice(0, remaining));

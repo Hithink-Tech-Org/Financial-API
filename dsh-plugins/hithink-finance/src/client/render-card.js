@@ -3,12 +3,13 @@ import { cardContext, chartData, defaultTitles, displayField, formatValue, numbe
 import { FinancialChart } from './charts.js';
 import { KlineChart } from './kline.js';
 import { customDocument } from './custom-view.js';
+import { keyedRows } from './row-keys.js';
 
 const snapshotTitle = ['name', 'stock_name', 'fund_name', 'thscode', 'symbol'];
 const priceKeys = ['last_price', 'price', 'close_price', 'close'];
 const changeKeys = ['price_change_ratio_pct', 'change_pct', 'change_percent'];
 const own = (row, key) => Object.hasOwn(row, key) ? row[key] : undefined;
-const numberFormats = ['number', 'integer', 'currency', 'percent', 'ratio'];
+const numberFormats = new Set(['number', 'integer', 'currency', 'percent', 'ratio']);
 
 function RecordTable({ view, title }) {
   const fields = view.fields.map(({ key }) => displayField(key, view));
@@ -16,12 +17,12 @@ function RecordTable({ view, title }) {
     h('table', { className: 'hf-table' },
       h('caption', { className: 'hf-sr-only' }, title),
       h('thead', null, h('tr', null, fields.map(({ key, label, format }) =>
-        h('th', { key, scope: 'col', className: numberFormats.includes(format) ? 'hf-number' : undefined }, label)))),
-      h('tbody', null, view.rows.map((row, index) => h('tr', { key: index },
+        h('th', { key, scope: 'col', className: numberFormats.has(format) ? 'hf-number' : undefined }, label)))),
+      h('tbody', null, keyedRows(view.rows).map(({ row, key: rowKey }) => h('tr', { key: rowKey },
         fields.map((field) => {
           const { key, format } = field;
           const value = own(row, key);
-          return h('td', { key, className: numberFormats.includes(format) ? 'hf-number' : undefined },
+          return h('td', { key, className: numberFormats.has(format) ? 'hf-number' : undefined },
             formatValue(value, format === 'currency' && !field.unit ? { ...field, unit: row.currency } : field));
         }))))));
 }
@@ -29,7 +30,7 @@ function RecordTable({ view, title }) {
 function SnapshotCards({ view }) {
   const shown = view.rows.slice(0, 12);
   const knownFields = ['open_price', 'high_price', 'low_price', 'prev_price', 'volume', 'turnover', 'timestamp'];
-  return h('ul', { className: 'hf-snapshots hf-market-snapshots' }, shown.map((row, index) => {
+  return h('ul', { className: 'hf-snapshots hf-market-snapshots' }, keyedRows(shown, (row) => row.thscode ?? JSON.stringify(row)).map(({ row, key }) => {
     const nameKey = snapshotTitle.find((key) => own(row, key));
     const priceKey = priceKeys.find((key) => Object.hasOwn(row, key));
     const changeKey = changeKeys.find((key) => Object.hasOwn(row, key));
@@ -37,7 +38,10 @@ function SnapshotCards({ view }) {
     const code = nameKey !== 'thscode' && row.thscode;
     const currency = row.currency;
     const change = numberValue(row[changeKey]);
-    return h('li', { key: index, className: 'hf-quote' },
+    let tone = '';
+    if (change > 0) tone = 'hf-rise';
+    else if (change < 0) tone = 'hf-fall';
+    return h('li', { key, className: 'hf-quote' },
       h('div', { className: 'hf-quote-title' },
         h('strong', { className: 'hf-code' }, row[nameKey] ?? '代码缺失'),
         code && h('span', { className: 'hf-note' }, code)),
@@ -45,7 +49,7 @@ function SnapshotCards({ view }) {
         price && h('div', null, h('span', { className: 'hf-note' }, price.label),
           h('div', { className: 'hf-price' }, formatValue(row[priceKey], { ...price, unit: price.unit ?? currency }))),
         changeKey && h('div', null, h('span', { className: 'hf-note' }, displayField(changeKey, view).label),
-          h('div', { className: `hf-quote-change ${change > 0 ? 'hf-rise' : change < 0 ? 'hf-fall' : ''}` },
+          h('div', { className: `hf-quote-change ${tone}` },
             change > 0 && '+', formatValue(row[changeKey], displayField(changeKey, view))))),
       h('dl', { className: 'hf-quote-facts' }, knownFields.filter((key) => Object.hasOwn(row, key)).map((key) => {
         const field = displayField(key, view);

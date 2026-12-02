@@ -20,17 +20,21 @@ const databasePath = codec('database-path', (value) => typeof value === 'string'
   value.length > 0 && value.length <= 32_767);
 const result = codec('result', (value) => value?.ok === true ? Object.hasOwn(value, 'data')
   : value?.ok === false && typeof value.error?.message === 'string' && typeof value.error?.code === 'string');
+function invocation(method, ...parameters) {
+  return {
+    id: `${packageName}#${dataNamespace}/${method}`,
+    service: dataNamespace,
+    namespace: dataNamespace,
+    method,
+    invocation: { kind: 'direct' },
+    parameters: parameters.map(([name, parameter]) => ({ name, wire: name, source: 'json', codec: parameter })),
+    result,
+  };
+}
+
 const descriptors = [
-  ['status'], ['run', ['action', action], ['expectedDatabasePath', databasePath]],
-  ['setSchedule', ['schedule', schedule]],
-].map(([method, ...parameters]) => ({
-  id: `${packageName}#${dataNamespace}/${method}`,
-  service: dataNamespace,
-  namespace: dataNamespace,
-  method,
-  invocation: { kind: 'direct' },
-  parameters: parameters.map(([name, parameter]) => ({ name, wire: name, source: 'json', codec: parameter })),
-  result,
-}));
+  invocation('status'), invocation('run', ['action', action], ['expectedDatabasePath', databasePath]),
+  invocation('setSchedule', ['schedule', schedule]),
+];
 
 export const dataRemote = { package: packageName, descriptors };

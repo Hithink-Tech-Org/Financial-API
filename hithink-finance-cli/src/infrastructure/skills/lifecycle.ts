@@ -177,6 +177,22 @@ function isInstalledTarget(value: unknown): value is InstalledTarget {
   );
 }
 
+function isTargetRecord(value: unknown): value is TargetRecord {
+  if (value === null || typeof value !== 'object') return false;
+  const target = value as Partial<TargetRecord>;
+  if (!['link', 'copy'].includes(target.delivery ?? '')) return false;
+  if (target.manifest !== undefined && !isManagedManifest(target.manifest)) return false;
+  if (
+    target.installations !== undefined &&
+    (!Array.isArray(target.installations) || !target.installations.every(isInstalledTarget))
+  )
+    return false;
+  return (
+    target.directory === undefined ||
+    (typeof target.directory === 'string' && path.isAbsolute(target.directory))
+  );
+}
+
 function asState(value: unknown): LifecycleState | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   const candidate = value as Partial<LifecycleState>;
@@ -195,22 +211,8 @@ function asState(value: unknown): LifecycleState | undefined {
     )
   )
     return undefined;
-  for (const [agent, record] of Object.entries(candidate.targets)) {
-    if (!isSkillAgent(agent) || record === null || typeof record !== 'object') return undefined;
-    const target = record as Partial<TargetRecord>;
-    if (!['link', 'copy'].includes(target.delivery ?? '')) return undefined;
-    if (target.manifest !== undefined && !isManagedManifest(target.manifest)) return undefined;
-    if (
-      target.installations !== undefined &&
-      (!Array.isArray(target.installations) || !target.installations.every(isInstalledTarget))
-    )
-      return undefined;
-    if (
-      target.directory !== undefined &&
-      (typeof target.directory !== 'string' || !path.isAbsolute(target.directory))
-    )
-      return undefined;
-  }
+  for (const [agent, record] of Object.entries(candidate.targets))
+    if (!isSkillAgent(agent) || !isTargetRecord(record)) return undefined;
   return {
     version: 1,
     mode: candidate.mode as StrategyMode,
@@ -501,13 +503,171 @@ async function migrateLegacyCopy(
   return 'migrated';
 }
 
+interface TargetSyncResult {
+  status: LifecycleTargetStatus;
+  record?: TargetRecord;
+  residual?: InstalledTarget;
+}
+
+async function unownedCopyPath(
+  directory: string,
+  manifest: ManagedSkillManifest,
+  previous: ManagedSkillManifest | undefined,
+): Promise<string | undefined> {
+  const skillNames = unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!));
+  const managedNames = new Set(
+    Object.keys(previous?.files ?? {}).map((file) => file.split('/')[0]!),
+  );
+  for (const name of skillNames) {
+    if (managedNames.has(name)) continue;
+    const destination = path.join(directory, name);
+    try {
+      await lstat(destination);
+      return destination;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return undefined;
+}
+
+async function ownedCopyLinks(
+  directory: string,
+  source: string,
+  files: string[],
+  previous: ManagedSkillManifest | undefined,
+): Promise<string[]> {
+  const owned: string[] = [];
+  if (previous !== undefined)
+    for (const name of unique(files.map((file) => file.split('/')[0]!)))
+      if ((await linkOwnership(path.join(directory, name), path.join(source, name))) === 'owned')
+        owned.push(name);
+  return owned;
+}
+
+async function syncCopiedTarget(
+  agent: SkillAgent,
+  record: TargetRecord,
+  directory: string,
+  source: string,
+  manifest: ManagedSkillManifest,
+): Promise<TargetSyncResult> {
+  const previous =
+    agent === 'dsh' || record.installations !== undefined
+      ? record.installations?.find((entry) => path.relative(entry.directory, directory) === '')
+          ?.manifest
+      : record.manifest;
+  const conflict = await unownedCopyPath(directory, manifest, previous);
+  if (conflict !== undefined)
+    return {
+      status: {
+        name: agent,
+        directory,
+        delivery: 'copy',
+        status: 'conflict',
+        detail: `User-owned path exists: ${conflict}`,
+      },
+    };
+  const files = [
+    ...new Set([...Object.keys(manifest.files), ...Object.keys(previous?.files ?? {})]),
+  ];
+  const ownedLinks = await ownedCopyLinks(directory, source, files, previous);
+  // Check all other paths before replacing any verified CLI-owned directory link.
+  await assertNoSymbolicLinks(
+    directory,
+    files.filter((file) => !ownedLinks.includes(file.split('/')[0]!)),
+  );
+  for (const name of ownedLinks)
+    await removeOwnedLink(path.join(directory, name), path.join(source, name));
+  await assertNoSymbolicLinks(directory, [
+    ...Object.keys(manifest.files),
+    ...Object.keys(previous?.files ?? {}),
+  ]);
+  await reconcileManagedSkills(source, directory, manifest, previous);
+  await verifyContent(directory, manifest);
+  return {
+    status: { name: agent, directory, delivery: 'copy', status: 'ready' },
+    record: { ...record, manifest },
+  };
+}
+
+async function syncLinkedTarget(
+  agent: SkillAgent,
+  record: TargetRecord,
+  homeDir: string,
+  directory: string,
+  source: string,
+  manifest: ManagedSkillManifest,
+  createdLinks: string[],
+): Promise<TargetSyncResult> {
+  if ((await migrateLegacyCopy(agent, homeDir, directory)) === 'conflict')
+    return {
+      status: {
+        name: agent,
+        directory,
+        delivery: 'link',
+        status: 'conflict',
+        detail:
+          'Legacy CLI-managed copy has been modified; use --copy to retain it or resolve the conflict.',
+      },
+    };
+  const missing: string[] = [];
+  for (const name of unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!))) {
+    const destination = path.join(directory, name);
+    const ownership = await linkOwnership(destination, path.join(source, name));
+    if (ownership === 'conflict')
+      return {
+        status: {
+          name: agent,
+          directory,
+          delivery: 'link',
+          status: 'conflict',
+          detail: `User-owned path exists: ${destination}`,
+        },
+      };
+    if (ownership === 'missing') missing.push(name);
+  }
+  for (const name of missing) {
+    await symlink(
+      path.join(source, name),
+      path.join(directory, name),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    createdLinks.push(name);
+  }
+  await verifyTarget(directory, 'link', source, manifest);
+  return {
+    status: { name: agent, directory, delivery: 'link', status: 'ready' },
+    record: { ...record, manifest },
+  };
+}
+
+async function rollbackCreatedLinks(
+  createdLinks: string[],
+  directory: string,
+  source: string,
+  trustedRoot: string,
+): Promise<Set<string>> {
+  const remaining = new Set<string>();
+  createdLinks.reverse();
+  for (const name of createdLinks) {
+    try {
+      await assertTargetPathNotLinked(directory, trustedRoot);
+      await removeOwnedLink(path.join(directory, name), path.join(source, name));
+    } catch {
+      remaining.add(name);
+    }
+  }
+  return remaining;
+}
+
 async function syncTarget(
   agent: SkillAgent,
   state: LifecycleState,
   homeDir: string,
   source: string,
   manifest: ManagedSkillManifest,
-): Promise<{ status: LifecycleTargetStatus; record?: TargetRecord; residual?: InstalledTarget }> {
+): Promise<TargetSyncResult> {
   const record = state.targets[agent] ?? { delivery: 'link' as const };
   const directory = targetDirectory(state, agent, homeDir);
   const trustedRoot = targetTrustedRoot(agent, directory, homeDir, record.directory);
@@ -516,114 +676,19 @@ async function syncTarget(
     await assertTargetPathNotLinked(directory, trustedRoot);
     await mkdir(directory, { recursive: true });
     await assertTargetPathNotLinked(directory, trustedRoot);
-    if (record.delivery === 'copy') {
-      const previous =
-        agent === 'dsh' || record.installations !== undefined
-          ? record.installations?.find((entry) => path.relative(entry.directory, directory) === '')
-              ?.manifest
-          : record.manifest;
-      const skillNames = unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!));
-      const managedNames = new Set(
-        Object.keys(previous?.files ?? {}).map((file) => file.split('/')[0]!),
-      );
-      for (const name of skillNames) {
-        if (managedNames.has(name)) continue;
-        const destination = path.join(directory, name);
-        try {
-          await lstat(destination);
-          return {
-            status: {
-              name: agent,
-              directory,
-              delivery: 'copy',
-              status: 'conflict',
-              detail: `User-owned path exists: ${destination}`,
-            },
-          };
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
-      }
-      const files = [
-        ...new Set([...Object.keys(manifest.files), ...Object.keys(previous?.files ?? {})]),
-      ];
-      const ownedLinks: string[] = [];
-      if (previous !== undefined) {
-        for (const name of unique(files.map((file) => file.split('/')[0]!))) {
-          if (
-            (await linkOwnership(path.join(directory, name), path.join(source, name))) === 'owned'
-          )
-            ownedLinks.push(name);
-        }
-      }
-      // Check all other paths before replacing any verified CLI-owned directory link.
-      await assertNoSymbolicLinks(
-        directory,
-        files.filter((file) => !ownedLinks.includes(file.split('/')[0]!)),
-      );
-      for (const name of ownedLinks)
-        await removeOwnedLink(path.join(directory, name), path.join(source, name));
-      await assertNoSymbolicLinks(directory, [
-        ...Object.keys(manifest.files),
-        ...Object.keys(previous?.files ?? {}),
-      ]);
-      await reconcileManagedSkills(source, directory, manifest, previous);
-      await verifyContent(directory, manifest);
-      return {
-        status: { name: agent, directory, delivery: 'copy', status: 'ready' },
-        record: { ...record, manifest },
-      };
-    }
-    if ((await migrateLegacyCopy(agent, homeDir, directory)) === 'conflict')
-      return {
-        status: {
-          name: agent,
-          directory,
-          delivery: 'link',
-          status: 'conflict',
-          detail:
-            'Legacy CLI-managed copy has been modified; use --copy to retain it or resolve the conflict.',
-        },
-      };
-    const missing: string[] = [];
-    for (const name of unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!))) {
-      const destination = path.join(directory, name);
-      const ownership = await linkOwnership(destination, path.join(source, name));
-      if (ownership === 'conflict')
-        return {
-          status: {
-            name: agent,
-            directory,
-            delivery: 'link',
-            status: 'conflict',
-            detail: `User-owned path exists: ${destination}`,
-          },
-        };
-      if (ownership === 'missing') missing.push(name);
-    }
-    for (const name of missing) {
-      await symlink(
-        path.join(source, name),
-        path.join(directory, name),
-        process.platform === 'win32' ? 'junction' : 'dir',
-      );
-      createdLinks.push(name);
-    }
-    await verifyTarget(directory, 'link', source, manifest);
-    return {
-      status: { name: agent, directory, delivery: 'link', status: 'ready' },
-      record: { ...record, manifest },
-    };
+    if (record.delivery === 'copy')
+      return await syncCopiedTarget(agent, record, directory, source, manifest);
+    return await syncLinkedTarget(
+      agent,
+      record,
+      homeDir,
+      directory,
+      source,
+      manifest,
+      createdLinks,
+    );
   } catch (error) {
-    const remaining = new Set<string>();
-    for (const name of createdLinks.reverse()) {
-      try {
-        await assertTargetPathNotLinked(directory, trustedRoot);
-        await removeOwnedLink(path.join(directory, name), path.join(source, name));
-      } catch {
-        remaining.add(name);
-      }
-    }
+    const remaining = await rollbackCreatedLinks(createdLinks, directory, source, trustedRoot);
     let detail = error instanceof Error ? error.message : String(error);
     let residual: InstalledTarget | undefined;
     if (remaining.size > 0) {
@@ -674,9 +739,7 @@ async function verifyTarget(
   await verifyContent(directory, manifest);
 }
 
-function applySyncOptions(state: LifecycleState, options: LifecycleSyncOptions): LifecycleState {
-  const agents = options.agents ?? [];
-  const wasDisabled = state.mode === 'disabled';
+function validateSyncOptions(agents: SkillAgent[], options: LifecycleSyncOptions): void {
   assertAgentList(agents);
   if (options.auto === true && agents.length > 0)
     throw new Error('auto cannot be combined with named Agent targets.');
@@ -687,6 +750,28 @@ function applySyncOptions(state: LifecycleState, options: LifecycleSyncOptions):
     throw new Error('--directory requires exactly one named Agent and an absolute path.');
   if (options.copy === true && agents.length === 0)
     throw new Error('--copy requires one or more named Agent targets.');
+}
+
+function selectExplicitAgents(
+  state: LifecycleState,
+  agents: SkillAgent[],
+  options: LifecycleSyncOptions,
+): void {
+  if (state.mode !== 'auto') state.mode = 'specified';
+  state.explicit = options.replace === true ? agents : unique([...state.explicit, ...agents]);
+  state.excluded = state.excluded.filter((agent) => !agents.includes(agent));
+  for (const agent of agents)
+    state.targets[agent] = {
+      ...(state.targets[agent] ?? { delivery: 'link' }),
+      ...(options.directory === undefined ? {} : { directory: options.directory }),
+      ...(options.copy === true ? { delivery: 'copy' } : {}),
+    };
+}
+
+function applySyncOptions(state: LifecycleState, options: LifecycleSyncOptions): LifecycleState {
+  const agents = options.agents ?? [];
+  const wasDisabled = state.mode === 'disabled';
+  validateSyncOptions(agents, options);
   if (options.replace === true) {
     state.mode = options.auto === true ? 'auto' : 'specified';
     state.explicit = agents;
@@ -695,17 +780,7 @@ function applySyncOptions(state: LifecycleState, options: LifecycleSyncOptions):
     state.mode = 'auto';
     if (options.reactivate === true && wasDisabled && agents.length === 0) state.excluded = [];
   }
-  if (agents.length > 0) {
-    if (state.mode !== 'auto') state.mode = 'specified';
-    state.explicit = options.replace === true ? agents : unique([...state.explicit, ...agents]);
-    state.excluded = state.excluded.filter((agent) => !agents.includes(agent));
-    for (const agent of agents)
-      state.targets[agent] = {
-        ...(state.targets[agent] ?? { delivery: 'link' }),
-        ...(options.directory === undefined ? {} : { directory: options.directory }),
-        ...(options.copy === true ? { delivery: 'copy' } : {}),
-      };
-  }
+  if (agents.length > 0) selectExplicitAgents(state, agents, options);
   return state;
 }
 
@@ -800,6 +875,22 @@ export async function syncLifecycleSkills(
   );
 }
 
+async function removeLinkedSkills(
+  directory: string,
+  source: string,
+  manifest: ManagedSkillManifest,
+): Promise<string | undefined> {
+  const names = unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!));
+  for (const name of names) {
+    const destination = path.join(directory, name);
+    if ((await linkOwnership(destination, path.join(source, name))) === 'conflict')
+      return destination;
+  }
+  for (const name of names)
+    await removeOwnedLink(path.join(directory, name), path.join(source, name));
+  return undefined;
+}
+
 async function removeTarget(
   agent: SkillAgent,
   target: TargetRecord & { directory: string },
@@ -828,14 +919,8 @@ async function removeTarget(
       await removeManagedSkills(directory, manifest);
       await removeEmptyLegacyDirectories(directory, manifest);
     } else {
-      const names = unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!));
-      for (const name of names) {
-        const destination = path.join(directory, name);
-        if ((await linkOwnership(destination, path.join(source, name))) === 'conflict')
-          return failure('conflict', `User-owned path exists: ${destination}`);
-      }
-      for (const name of names)
-        await removeOwnedLink(path.join(directory, name), path.join(source, name));
+      const conflict = await removeLinkedSkills(directory, source, manifest);
+      if (conflict !== undefined) return failure('conflict', `User-owned path exists: ${conflict}`);
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -911,6 +996,41 @@ export async function removeLifecycleSkills(
   );
 }
 
+async function installationStatus(
+  name: SkillAgent,
+  target: TargetRecord & { directory: string },
+  content: string,
+  manifest: ManagedSkillManifest,
+  homeDir: string,
+  configuredDirectory: string | undefined,
+  available: boolean,
+): Promise<LifecycleTargetStatus> {
+  const { directory, delivery } = target;
+  if (target.manifest === undefined)
+    return {
+      name,
+      directory,
+      delivery,
+      status: 'conflict',
+      detail: 'The target has no CLI-managed ownership manifest; existing content is preserved.',
+    };
+  try {
+    const trustedRoot = targetTrustedRoot(name, directory, homeDir, configuredDirectory);
+    await assertTargetPathNotLinked(directory, trustedRoot);
+    await verifyTarget(directory, delivery, content, manifest);
+    return { name, directory, delivery, status: 'ready' };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const conflict =
+      /managed directory link|symbolic link|unexpected content|does not match (?:the bundled )?manifest/iu.test(
+        detail,
+      );
+    let status: LifecycleTargetStatus['status'] = available ? 'missing' : 'waiting';
+    if (conflict) status = 'conflict';
+    return { name, directory, delivery, status, detail };
+  }
+}
+
 export async function readSkillsLifecycleStatus(
   packageRoot: string,
   paths: SkillsLifecyclePaths,
@@ -946,46 +1066,26 @@ export async function readSkillsLifecycleStatus(
     ];
     if (!installations.some((entry) => path.relative(entry.directory, directory) === ''))
       installations.push({ ...record, directory, delivery });
-    for (const target of installations) {
-      const { directory, delivery } = target;
-      if (target.manifest === undefined) {
-        targets.push({
+    for (const target of installations)
+      targets.push(
+        await installationStatus(
           name,
-          directory,
-          delivery,
-          status: 'conflict',
-          detail:
-            'The target has no CLI-managed ownership manifest; existing content is preserved.',
-        });
-        continue;
-      }
-      try {
-        const trustedRoot = targetTrustedRoot(name, directory, homeDir, record?.directory);
-        await assertTargetPathNotLinked(directory, trustedRoot);
-        await verifyTarget(directory, delivery, content, manifest);
-        targets.push({ name, directory, delivery, status: 'ready' });
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        const conflict =
-          /managed directory link|symbolic link|unexpected content|does not match (?:the bundled )?manifest/iu.test(
-            detail,
-          );
-        targets.push({
-          name,
-          directory,
-          delivery,
-          status: conflict ? 'conflict' : available ? 'missing' : 'waiting',
-          detail,
-        });
-      }
-    }
+          target,
+          content,
+          manifest,
+          homeDir,
+          record?.directory,
+          available,
+        ),
+      );
   }
   const targetsVerified =
     targets.length > 0 && targets.every((target) => target.status === 'ready');
+  let targetStatus: LifecycleStatus['targetStatus'] = 'not-verified';
+  if (targets.length > 0) targetStatus = targetsVerified ? 'ready' : 'attention-required';
   return {
     targetsVerified,
-    targetStatus:
-      targets.length === 0 ? 'not-verified' : targetsVerified ? 'ready' : 'attention-required',
+    targetStatus,
     strategy: { mode: state.mode, explicit: state.explicit, excluded: state.excluded },
     content: { directory: content, available, cliVersion: manifest.cliVersion },
     targets,

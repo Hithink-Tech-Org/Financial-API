@@ -3,6 +3,22 @@ import { execa } from 'execa';
 import { expect, test } from 'vitest';
 import { remoteCapabilities } from '../../src/contracts/remote-capabilities.js';
 
+test('news safe integers retain the error details returned by the CLI', () => {
+  const schema = remoteCapabilities.find(({ id }) => id === 'news.flash-list')!.inputSchema;
+  for (const tagId of [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]) {
+    expect(schema.safeParse({ tagId, seq: '0' }).success).toBe(true);
+  }
+  for (const tagId of [Number.MIN_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER + 1]) {
+    const parsed = schema.safeParse({ tagId, seq: '0' });
+    expect(parsed.success).toBe(false);
+    if (parsed.success) throw new Error('Expected integer validation diagnostics');
+    const issues = parsed.error.issues;
+    expect(issues).toHaveLength(2);
+    expect(issues[0]?.path).toEqual(['tagId']);
+    expect(issues[1]).toEqual(issues[0]);
+  }
+});
+
 const routes = [
   [
     'article-detail',

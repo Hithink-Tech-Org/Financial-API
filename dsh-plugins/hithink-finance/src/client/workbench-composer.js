@@ -2,7 +2,7 @@ const referencePrefix = '看板引用：';
 
 function jsonLine(value) {
   return JSON.stringify(value).replace(/[\u2028\u2029\ufffc]/gu, (character) =>
-    '\\u' + character.charCodeAt(0).toString(16));
+    String.raw`\u` + character.codePointAt(0).toString(16));
 }
 
 function boardReference({ title, id, revision, directory }) {
@@ -52,6 +52,15 @@ function insertBoardReference(binding, input, state, resolver, reference) {
   return binding.ctx.bail(binding.ctx, 'slash/input-insert-text', { text, span }) === true;
 }
 
+function targetWorkspace(items, source) {
+  let workspace = items.find((item) => item.sessionIds.includes(source?.id));
+  if (!workspace && !source?.cwd) {
+    workspace = items.reduce((latest, item) => !latest || item.updatedAt > latest.updatedAt ? item : latest, undefined);
+  }
+  if (workspace) return { workspaceId: workspace.workspaceId };
+  return source?.cwd ? { cwd: source.cwd } : {};
+}
+
 export function createWorkbenchComposer({ sessions, workspaces, conversation, uiWorkspace, layout }) {
   const listeners = new Set();
   const previousDrafts = new Map();
@@ -93,9 +102,7 @@ export function createWorkbenchComposer({ sessions, workspaces, conversation, ui
     }
 
     const items = workspaces.list.getSnapshot().items;
-    const workspace = items.find((item) => item.sessionIds.includes(source?.id))
-      ?? (source?.cwd ? undefined : items.reduce((latest, item) => !latest || item.updatedAt > latest.updatedAt ? item : latest, undefined));
-    const target = workspace ? { workspaceId: workspace.workspaceId } : source?.cwd ? { cwd: source.cwd } : {};
+    const target = targetWorkspace(items, source);
     const isCurrent = () => !disposed && !navigation.aborted && current()?.id === source?.id;
     const id = await sessions.create(target);
     if (!isCurrent()) return false;

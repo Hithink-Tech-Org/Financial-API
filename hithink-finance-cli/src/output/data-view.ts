@@ -3,10 +3,13 @@ import { CliError } from '../contracts/errors.js';
 import type { ResultEnvelope } from '../contracts/envelope.js';
 import { renderTable } from './table.js';
 
-const profiles: Record<
-  string,
-  { title: string; fields: string[]; labels: Record<string, string> }
-> = {
+interface ViewProfile {
+  title: string;
+  fields: string[];
+  labels: Record<string, string>;
+}
+
+const profiles: Record<string, ViewProfile> = {
   'symbol.search': {
     title: '标的检索',
     fields: ['thscode', 'name', 'asset_type', 'exchange', 'currency'],
@@ -135,7 +138,8 @@ function columnLabel(
   if (zh) return label;
   if (field === 'date_ms') return 'date (Asia/Shanghai)';
   const unit = /\((CNY|股|%)\)/u.exec(label)?.[1];
-  return unit ? `${field} (${unit === '股' ? 'shares' : unit})` : field;
+  const displayedUnit = unit === '股' ? 'shares' : unit;
+  return unit ? `${field} (${displayedUnit})` : field;
 }
 
 function validateColumns(fields: readonly string[] | undefined, rows: readonly unknown[]): void {
@@ -156,6 +160,106 @@ function validateColumns(fields: readonly string[] | undefined, rows: readonly u
     });
 }
 
+function listHeading(
+  result: ResultEnvelope<unknown>,
+  rowCount: number,
+  visibleCount: number,
+  profile: ViewProfile | undefined,
+  width: number,
+  zh: boolean,
+): string[] {
+  const title = zh && profile ? profile.title : result.command;
+  const parts = [
+    renderTable(
+      zh
+        ? `${title} · 本次返回 ${rowCount} 条 · 展示 ${visibleCount} 条`
+        : `${title} · returned ${rowCount} · showing ${visibleCount}`,
+      width,
+    ),
+  ];
+  if (result.meta.source) {
+    const adjust = result.meta.adjust ? ` · adjust: ${result.meta.adjust}` : '';
+    parts.push(renderTable(`${zh ? '数据源' : 'source'}: ${result.meta.source}${adjust}`, width));
+  }
+  return parts;
+}
+
+function metadataTimeLabel(command: string, zh: boolean): string {
+  if (command === 'valuation.snapshot') return zh ? '指标元数据时间' : 'indicator_metadata_at';
+  return zh ? '数据就绪时间' : 'data_ready_at';
+}
+
+function listMetadata(
+  wrapper: Record<string, unknown>,
+  profile: ViewProfile | undefined,
+  command: string,
+  width: number,
+  maxRows: number,
+  zh: boolean,
+): string[] {
+  const metadata = { ...wrapper };
+  delete metadata.item;
+  if (profile && 'timestamp' in metadata) {
+    metadata[metadataTimeLabel(command, zh)] = timestamp(metadata.timestamp);
+    delete metadata.timestamp;
+  }
+  return Object.keys(metadata).length ? [details(metadata, width, maxRows)] : [];
+}
+
+function recordTable(
+  records: Record<string, unknown>[],
+  rows: unknown[],
+  context: CliContext,
+  profile: ViewProfile | undefined,
+  width: number,
+  zh: boolean,
+): string[] {
+  const available = [...new Set(records.flatMap((row) => Object.keys(row)))];
+  const requested = context.tableColumns;
+  validateColumns(requested, rows);
+  const defaults = profile?.fields.filter((field) => available.includes(field));
+  let fields: readonly string[] = defaults?.length ? defaults : available;
+  if (requested) fields = requested.includes('*') ? available : requested;
+  const labels = fields.map((field) => columnLabel(field, profile?.labels, zh));
+  const projected = records.map((row) =>
+    Object.fromEntries(
+      fields.map((field, index) => [
+        labels.indexOf(labels[index]!) === labels.lastIndexOf(labels[index]!)
+          ? labels[index]!
+          : `${labels[index]} [${field}]`,
+        profile && field === 'date_ms' ? timestamp(row[field], true) : row[field],
+      ]),
+    ),
+  );
+  const parts = [renderTable(projected, width)];
+  const hidden = available.filter((field) => !fields.includes(field)).length;
+  if (hidden)
+    parts.push(
+      renderTable(
+        zh
+          ? `另有 ${hidden} 列；--columns "*" 查看全部字段。`
+          : `${hidden} more columns; use --columns "*" for all fields.`,
+        width,
+      ),
+    );
+  return parts;
+}
+
+function detailView(
+  data: unknown,
+  wrapper: Record<string, unknown> | undefined,
+  context: CliContext,
+  width: number,
+  maxRows: number,
+): string {
+  validateColumns(context.tableColumns, [data]);
+  const selected =
+    wrapper && context.tableColumns && !context.tableColumns.includes('*')
+      ? Object.fromEntries(context.tableColumns.map((field) => [field, wrapper[field]]))
+      : data;
+  return details(selected, width, maxRows);
+}
+
 /** Presentation of returned data only; no enrichment requests or numeric coercion. */
 export function renderDataView(result: ResultEnvelope<unknown>, context: CliContext): string {
   const width = context.stdout.columns;
@@ -164,89 +268,26 @@ export function renderDataView(result: ResultEnvelope<unknown>, context: CliCont
     data !== null && typeof data === 'object' && !Array.isArray(data)
       ? (data as Record<string, unknown>)
       : undefined;
-  const rows = Array.isArray(data) ? data : Array.isArray(wrapper?.item) ? wrapper.item : undefined;
+  let rows: unknown[] | undefined;
+  if (Array.isArray(data)) rows = data;
+  else if (Array.isArray(wrapper?.item)) rows = wrapper.item;
   const maxRows = context.maxRows ?? 20;
   if (wrapper && typeof wrapper.path === 'string' && typeof wrapper.format === 'string')
     return details(data, width, maxRows);
-  if (!rows) {
-    validateColumns(context.tableColumns, [data]);
-    const selected =
-      wrapper && context.tableColumns && !context.tableColumns.includes('*')
-        ? Object.fromEntries(context.tableColumns.map((field) => [field, wrapper[field]]))
-        : data;
-    return details(selected, width, maxRows);
-  }
+  if (!rows) return detailView(data, wrapper, context, width, maxRows);
   const visible = maxRows === 0 ? rows : rows.slice(0, maxRows);
   const zh = context.language === 'zh-CN';
   const profile = profiles[result.command];
-  const title = zh && profile ? profile.title : result.command;
-  const parts = [
-    renderTable(
-      zh
-        ? `${title} · 本次返回 ${rows.length} 条 · 展示 ${visible.length} 条`
-        : `${title} · returned ${rows.length} · showing ${visible.length}`,
-      width,
-    ),
-  ];
-  if (result.meta.source)
-    parts.push(
-      renderTable(
-        `${zh ? '数据源' : 'source'}: ${result.meta.source}${result.meta.adjust ? ` · adjust: ${result.meta.adjust}` : ''}`,
-        width,
-      ),
-    );
-  if (wrapper) {
-    const metadata = { ...wrapper };
-    delete metadata.item;
-    if (profile && 'timestamp' in metadata) {
-      metadata[
-        zh
-          ? result.command === 'valuation.snapshot'
-            ? '指标元数据时间'
-            : '数据就绪时间'
-          : result.command === 'valuation.snapshot'
-            ? 'indicator_metadata_at'
-            : 'data_ready_at'
-      ] = timestamp(metadata.timestamp);
-      delete metadata.timestamp;
-    }
-    if (Object.keys(metadata).length) parts.push(details(metadata, width, maxRows));
-  }
+  const parts = listHeading(result, rows.length, visible.length, profile, width, zh);
+  if (wrapper) parts.push(...listMetadata(wrapper, profile, result.command, width, maxRows, zh));
   if (
     visible.every((row) => row !== null && typeof row === 'object' && !Array.isArray(row)) &&
     visible.length
-  ) {
-    const records = visible as Record<string, unknown>[];
-    const available = [...new Set(records.flatMap((row) => Object.keys(row)))];
-    const requested = context.tableColumns;
-    validateColumns(requested, rows);
-    const defaults = profile?.fields.filter((field) => available.includes(field));
-    const fields = requested?.includes('*')
-      ? available
-      : (requested ?? (defaults?.length ? defaults : available));
-    const labels = fields.map((field) => columnLabel(field, profile?.labels, zh));
-    const projected = records.map((row) =>
-      Object.fromEntries(
-        fields.map((field, index) => [
-          labels.indexOf(labels[index]!) === labels.lastIndexOf(labels[index]!)
-            ? labels[index]!
-            : `${labels[index]} [${field}]`,
-          profile && field === 'date_ms' ? timestamp(row[field], true) : row[field],
-        ]),
-      ),
+  )
+    parts.push(
+      ...recordTable(visible as Record<string, unknown>[], rows, context, profile, width, zh),
     );
-    parts.push(renderTable(projected, width));
-    const hidden = available.filter((field) => !fields.includes(field)).length;
-    if (hidden)
-      parts.push(
-        renderTable(
-          zh
-            ? `另有 ${hidden} 列；--columns "*" 查看全部字段。`
-            : `${hidden} more columns; use --columns "*" for all fields.`,
-          width,
-        ),
-      );
-  } else parts.push(renderTable(visible, width));
+  else parts.push(renderTable(visible, width));
   if (visible.length < rows.length)
     parts.push(
       renderTable(

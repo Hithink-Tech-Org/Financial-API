@@ -10,6 +10,67 @@ function button(label, onClick, options = {}) {
   return h('button', { type: 'button', className: 'hf-button', ...options, onClick }, label);
 }
 
+function connectionMessage({ status, busy, starting, pending, attempt, error }) {
+  if (busy === 'loginApiKey') return ['正在验证 API Key', '通过同花顺金融数据服务验证后保存并启用。'];
+  if (starting) return ['正在发起授权', '正在准备安全的登录页面。'];
+  if (pending) return ['等待授权', attempt
+    ? '请在同花顺官方窗口完成扫码和授权确认。窗口未打开或已关闭时，可点「打开授权窗口」继续同一次授权。'
+    : '请回到发起授权的页面完成操作。'];
+  if (status?.connected) return ['已连接', status.method === 'api-key' ? '当前连接方式为 API Key。' : '当前连接方式为 OAuth。'];
+  if (status?.phase === 'cancelled') return ['已取消授权', '可以重新发起连接。'];
+  if (status?.phase === 'error' || (!status && error)) return ['连接检查失败', '可以检查连接状态后重试。'];
+  if (status) return ['待连接', '选择同花顺账号授权或使用 API Key。'];
+  return ['正在检查连接', '读取本机金融数据账号状态。'];
+}
+
+function CredentialMethods({ status, busy, requesterId, invoke, connect, keyFormOpen, setKeyFormOpen, setError, keyInput, submitKey }) {
+  const oauthActive = status?.connected && status.method === 'oauth';
+  const apiKeyActive = status?.connected && status.method === 'api-key';
+  const oauth = status?.credentials?.oauth ?? 'missing';
+  const apiKey = status?.credentials?.apiKey ?? 'missing';
+  return h('div', { className: 'hf-account-methods' },
+    h('section', { className: 'hf-account-method', 'data-active': oauthActive || undefined },
+      h('strong', null, '同花顺账号'),
+      h('span', { className: 'hf-note' }, oauthActive ? '当前启用' : credentialLabels[oauth]),
+      !oauthActive && h('div', { className: 'hf-actions' },
+        oauth === 'available'
+          ? button('使用同花顺账号', () => { void invoke('selectMethod', 'oauth'); }, { disabled: Boolean(busy) })
+          : button('连接账号', connect, { className: 'hf-button hf-primary', disabled: Boolean(busy) || !requesterId }))),
+    h('section', { className: 'hf-account-method', 'data-active': apiKeyActive || undefined },
+      h('strong', null, 'API Key'),
+      h('span', { className: 'hf-note' }, apiKeyActive ? '当前启用' : credentialLabels[apiKey]),
+      h('div', { className: 'hf-actions' },
+        apiKey === 'available' && !apiKeyActive && button('使用 API Key', () => { void invoke('selectMethod', 'api-key'); }, { disabled: Boolean(busy) }),
+        !keyFormOpen && button(apiKey === 'missing' ? '输入 API Key' : '替换 API Key', () => { setError(null); setKeyFormOpen(true); }, { disabled: Boolean(busy) })),
+      keyFormOpen && h('form', { className: 'hf-account-method', onSubmit: submitKey },
+        h('label', null, h('span', null, 'API Key'),
+          h('input', { ref: keyInput, className: 'hf-account-key', type: 'password', autoComplete: 'off', spellCheck: false, autoCapitalize: 'none',
+            required: true, maxLength: 16 * 1024, autoFocus: true, disabled: Boolean(busy) })),
+        h('p', { className: 'hf-note' }, '验证成功后保存至当前系统用户的共享凭据。', ' ',
+          h('a', { href: adminUrl, target: '_blank', rel: 'noopener noreferrer' }, '获取 API Key')),
+        h('div', { className: 'hf-actions' },
+          button('验证并启用', undefined, { type: 'submit', className: 'hf-button hf-primary', disabled: Boolean(busy) }),
+          button('取消', () => { setKeyFormOpen(false); setError(null); }, { disabled: Boolean(busy) })))));
+}
+
+function AccountActions({ pending, attempt, popup, starting, busy, status, confirmLogout, setConfirmLogout, cancel, logout, refreshStatus }) {
+  return h('div', { className: 'hf-actions' },
+    pending && attempt?.url && h('a', {
+      className: 'hf-button hf-primary', href: attempt.url, target: '_blank', rel: 'noopener noreferrer',
+      onClick: (event) => {
+        if (popup.current && !popup.current.closed) {
+          event.preventDefault();
+          popup.current.focus();
+        }
+      },
+    }, '打开授权窗口'),
+    (starting || (pending && attempt)) && button('取消授权', cancel, { disabled: busy }),
+    status?.connected && !pending && !starting && !confirmLogout && button('断开连接', () => setConfirmLogout(true), { disabled: Boolean(busy) }),
+    confirmLogout && button('确认断开', logout, { className: 'hf-button hf-danger', disabled: busy }),
+    confirmLogout && button('继续保持连接', () => setConfirmLogout(false), { disabled: busy }),
+    !confirmLogout && button('检查连接', () => { void refreshStatus(); }, { disabled: busy || starting || Boolean(attempt) }));
+}
+
 export function Account({ account, isVisible = true }) {
   const desktop = 'dshDesktop' in globalThis || globalThis.location?.protocol === 'dsh-app:';
   const [requesterId] = useState(() => globalThis.crypto?.randomUUID?.());
@@ -95,6 +156,29 @@ export function Account({ account, isVisible = true }) {
     }
   }, [account, finishChange, requesterId]);
 
+  function showAuthorization({ authorizationUrl, ...next }) {
+    setStarting(false);
+    setStatus(next);
+    setError(next.error?.message ?? null);
+    if (next.phase !== 'pending') {
+      setAttempt(null);
+      popup.current?.close();
+      popup.current = null;
+      if (next.ok && next.phase === 'connected' && next.method === 'oauth') {
+        window.dispatchEvent(new CustomEvent(accountChanged, { detail: requesterId }));
+      }
+      return true;
+    }
+    const url = trustedAuthorizationUrl(authorizationUrl);
+    setAttempt({ id: next.attemptId, url });
+    if (!navigateAuthorizationWindow(popup.current, url)) {
+      popup.current?.close();
+      popup.current = null;
+    }
+    if (!url) setError('授权地址尚不可用。可取消本次授权后重试。');
+    return false;
+  }
+
   async function connect() {
     const revision = ++request.current;
     changing.current = true;
@@ -109,28 +193,9 @@ export function Account({ account, isVisible = true }) {
       if (request.current !== revision) return;
       stream.current = handle;
       let terminal = false;
-      for await (const { authorizationUrl, ...next } of handle) {
+      for await (const next of handle) {
         if (request.current !== revision) return;
-        setStarting(false);
-        setStatus(next);
-        setError(next.error?.message ?? null);
-        terminal = next.phase !== 'pending';
-        if (terminal) {
-          setAttempt(null);
-          popup.current?.close();
-          popup.current = null;
-          if (next.ok && next.phase === 'connected' && next.method === 'oauth') {
-            window.dispatchEvent(new CustomEvent(accountChanged, { detail: requesterId }));
-          }
-          continue;
-        }
-        const url = trustedAuthorizationUrl(authorizationUrl);
-        setAttempt({ id: next.attemptId, url });
-        if (!navigateAuthorizationWindow(popup.current, url)) {
-          popup.current?.close();
-          popup.current = null;
-        }
-        if (!url) setError('授权地址尚不可用。可取消本次授权后重试。');
+        terminal = showAuthorization(next);
       }
       if (!terminal) throw new Error('Account stream ended early');
     } catch {
@@ -186,30 +251,7 @@ export function Account({ account, isVisible = true }) {
     return () => clearInterval(timer);
   }, [attempt, busy, isVisible, pending, refreshStatus, starting]);
 
-  let headline = '正在检查连接';
-  let detail = '读取本机金融数据账号状态。';
-  if (busy === 'loginApiKey') {
-    headline = '正在验证 API Key';
-    detail = '通过同花顺金融数据服务验证后保存并启用。';
-  } else if (starting) {
-    headline = '正在发起授权';
-    detail = '正在准备安全的登录页面。';
-  } else if (pending) {
-    headline = '等待授权';
-    detail = attempt ? '请在同花顺官方窗口完成扫码和授权确认。窗口未打开或已关闭时，可点「打开授权窗口」继续同一次授权。' : '请回到发起授权的页面完成操作。';
-  } else if (status?.connected) {
-    headline = '已连接';
-    detail = status.method === 'api-key' ? '当前连接方式为 API Key。' : '当前连接方式为 OAuth。';
-  } else if (status?.phase === 'cancelled') {
-    headline = '已取消授权';
-    detail = '可以重新发起连接。';
-  } else if (status?.phase === 'error' || (!status && error)) {
-    headline = '连接检查失败';
-    detail = '可以检查连接状态后重试。';
-  } else if (status) {
-    headline = '待连接';
-    detail = '选择同花顺账号授权或使用 API Key。';
-  }
+  const [headline, detail] = connectionMessage({ status, busy, starting, pending, attempt, error });
   const cancel = async () => {
     const revision = ++request.current;
     popup.current?.close();
@@ -245,10 +287,6 @@ export function Account({ account, isVisible = true }) {
     else keyInput.current?.focus();
   };
   const canManage = status && !starting && !pending && !confirmLogout;
-  const oauthActive = status?.connected && status.method === 'oauth';
-  const apiKeyActive = status?.connected && status.method === 'api-key';
-  const oauth = status?.credentials?.oauth ?? 'missing';
-  const apiKey = status?.credentials?.apiKey ?? 'missing';
   return h('div', { className: 'hf-account' },
     h('div', { className: 'hf-account-status', role: 'status', 'aria-live': 'polite' },
       h('strong', { className: status?.connected && !pending ? 'hf-connected' : undefined },
@@ -258,52 +296,8 @@ export function Account({ account, isVisible = true }) {
     error && h('p', { className: 'hf-error', role: 'alert' }, error),
     confirmLogout && h('p', { className: 'hf-warning' },
       '断开连接会退出本机当前金融数据账号，并影响共享该凭证的命令行会话。'),
-    h('div', { className: 'hf-actions' },
-      pending && attempt?.url && h('a', {
-        className: 'hf-button hf-primary', href: attempt.url, target: '_blank', rel: 'noopener noreferrer',
-        onClick: (event) => {
-          if (popup.current && !popup.current.closed) {
-            event.preventDefault();
-            popup.current.focus();
-          }
-        },
-      }, '打开授权窗口'),
-      (starting || (pending && attempt)) && button('取消授权', cancel, { disabled: busy }),
-      status?.connected && !pending && !starting && !confirmLogout && button('断开连接', () => setConfirmLogout(true), { disabled: Boolean(busy) }),
-      confirmLogout && button('确认断开', logout, { className: 'hf-button hf-danger', disabled: busy }),
-      confirmLogout && button('继续保持连接', () => setConfirmLogout(false), { disabled: busy }),
-      !confirmLogout && button('检查连接', () => { void refreshStatus(); }, { disabled: busy || starting || Boolean(attempt) }),
-    ),
-    canManage && h('div', { className: 'hf-account-methods' },
-      h('section', { className: 'hf-account-method', 'data-active': oauthActive || undefined },
-        h('strong', null, '同花顺账号'),
-        h('span', { className: 'hf-note' }, oauthActive ? '当前启用' : credentialLabels[oauth]),
-        !oauthActive && h('div', { className: 'hf-actions' },
-          oauth === 'available'
-            ? button('使用同花顺账号', () => { void invoke('selectMethod', 'oauth'); }, { disabled: Boolean(busy) })
-            : button('连接账号', connect, { className: 'hf-button hf-primary', disabled: Boolean(busy) || !requesterId }),
-        ),
-      ),
-      h('section', { className: 'hf-account-method', 'data-active': apiKeyActive || undefined },
-        h('strong', null, 'API Key'),
-        h('span', { className: 'hf-note' }, apiKeyActive ? '当前启用' : credentialLabels[apiKey]),
-        h('div', { className: 'hf-actions' },
-          apiKey === 'available' && !apiKeyActive && button('使用 API Key', () => { void invoke('selectMethod', 'api-key'); }, { disabled: Boolean(busy) }),
-          !keyFormOpen && button(apiKey === 'missing' ? '输入 API Key' : '替换 API Key', () => { setError(null); setKeyFormOpen(true); }, { disabled: Boolean(busy) }),
-        ),
-        keyFormOpen && h('form', { className: 'hf-account-method', onSubmit: submitKey },
-          h('label', null, h('span', null, 'API Key'),
-            h('input', { ref: keyInput, className: 'hf-account-key', type: 'password', autoComplete: 'off', spellCheck: false, autoCapitalize: 'none',
-              required: true, maxLength: 16 * 1024, autoFocus: true, disabled: Boolean(busy) })),
-          h('p', { className: 'hf-note' }, '验证成功后保存至当前系统用户的共享凭据。', ' ',
-            h('a', { href: adminUrl, target: '_blank', rel: 'noopener noreferrer' }, '获取 API Key')),
-          h('div', { className: 'hf-actions' },
-            button('验证并启用', undefined, { type: 'submit', className: 'hf-button hf-primary', disabled: Boolean(busy) }),
-            button('取消', () => { setKeyFormOpen(false); setError(null); }, { disabled: Boolean(busy) }),
-          ),
-        ),
-      ),
-    ),
+    h(AccountActions, { pending, attempt, popup, starting, busy, status, confirmLogout, setConfirmLogout, cancel, logout, refreshStatus }),
+    canManage && h(CredentialMethods, { status, busy, requesterId, invoke, connect, keyFormOpen, setKeyFormOpen, setError, keyInput, submitKey }),
     !requesterId && h('p', { className: 'hf-note' }, '连接账号需要在安全的 DSH 页面操作。'),
   );
 }

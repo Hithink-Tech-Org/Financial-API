@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 // @ts-expect-error Maintainer script is plain JavaScript.
 import {
   assertReleaseArtifact,
@@ -108,6 +108,16 @@ test('publishes only the tarball checked by the selected run and attempt', async
     };
     await writeFile(receiptPath, JSON.stringify(receipt));
     expect(assertReleaseArtifact(artifact, pkg, source)).toBe(tarball);
+    try {
+      vi.stubEnv('HITHINK_FINANCE_RELEASE_TOOL_DIR', '.');
+      expect(() => assertReleaseArtifact(artifact, pkg, source)).toThrow(
+        'absolute release tool directory',
+      );
+      vi.stubEnv('HITHINK_FINANCE_RELEASE_TOOL_DIR', fixture);
+      expect(() => assertReleaseArtifact(artifact, pkg, source)).toThrow(/ENOENT/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(() => assertReleaseArtifact(artifact, pkg, { ...source, runAttempt: '1' })).toThrow(
       'Artifact run attempt mismatch.',
     );

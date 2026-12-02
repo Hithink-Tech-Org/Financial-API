@@ -176,12 +176,9 @@ export async function exportQuery(
   // 转义路径中的单引号（防止 COPY 语句注入）
   const escaped = temporary.replaceAll("'", "''");
   // 根据格式选择 COPY 选项
-  const copyOptions =
-    format === 'parquet'
-      ? 'FORMAT PARQUET'
-      : format === 'csv'
-        ? 'FORMAT CSV, HEADER true'
-        : 'FORMAT JSON, ARRAY false';
+  let copyOptions = 'FORMAT JSON, ARRAY false';
+  if (format === 'parquet') copyOptions = 'FORMAT PARQUET';
+  else if (format === 'csv') copyOptions = 'FORMAT CSV, HEADER true';
   try {
     const count = await withDuckDbInterrupt(connection, signal, async () => {
       // 先写入临时文件

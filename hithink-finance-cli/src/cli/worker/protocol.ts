@@ -35,6 +35,19 @@ export function matchesProof(a: unknown, b: string): boolean {
     timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'))
   );
 }
+
+function parseFrame(buffer: Buffer): Frame {
+  let frame: unknown;
+  try {
+    frame = JSON.parse(buffer.toString('utf8'));
+  } catch {
+    throw new Error('Invalid worker frame.');
+  }
+  if (!frame || typeof frame !== 'object' || Array.isArray(frame))
+    throw new Error('Invalid worker frame.');
+  return frame as Frame;
+}
+
 export async function* frames(
   input: AsyncIterable<Buffer | string>,
   limit = MAX_FRAME,
@@ -48,29 +61,22 @@ export async function* frames(
       const end = chunk.indexOf(10, start);
       const piece = chunk.subarray(start, end < 0 ? chunk.length : end);
       size += piece.length;
-      if (size > limit) throw Error('Worker frame exceeds the input limit.');
+      if (size > limit) throw new Error('Worker frame exceeds the input limit.');
       pieces.push(piece);
       if (end < 0) break;
-      let frame: unknown;
-      try {
-        frame = JSON.parse(Buffer.concat(pieces, size).toString('utf8'));
-      } catch {
-        throw Error('Invalid worker frame.');
-      }
-      if (!frame || typeof frame !== 'object' || Array.isArray(frame))
-        throw Error('Invalid worker frame.');
+      const frame = parseFrame(Buffer.concat(pieces, size));
       pieces = [];
       size = 0;
-      yield frame as Frame;
+      yield frame;
       start = end + 1;
     }
   }
-  if (size) throw Error('Incomplete worker frame.');
+  if (size) throw new Error('Incomplete worker frame.');
 }
 export async function send(socket: Socket, frame: Frame): Promise<void> {
-  if (socket.destroyed || !socket.writable) throw Error('Worker connection closed.');
+  if (socket.destroyed || !socket.writable) throw new Error('Worker connection closed.');
   const line = JSON.stringify(frame) + '\n';
-  if (Buffer.byteLength(line) > MAX_FRAME) throw Error('Worker frame exceeds the input limit.');
+  if (Buffer.byteLength(line) > MAX_FRAME) throw new Error('Worker frame exceeds the input limit.');
   if (!socket.write(line))
     await new Promise<void>((resolve, reject) => {
       const cleanup = () => {
@@ -84,7 +90,7 @@ export async function send(socket: Socket, frame: Frame): Promise<void> {
       };
       const failed = () => {
         cleanup();
-        reject(Error('Worker connection closed.'));
+        reject(new Error('Worker connection closed.'));
       };
       const closed = failed;
       socket.once('drain', drained);
@@ -94,7 +100,7 @@ export async function send(socket: Socket, frame: Frame): Promise<void> {
 }
 export async function next(reader: AsyncGenerator<Frame>): Promise<Frame> {
   const frame = await reader.next();
-  if (frame.done) throw Error('Worker connection closed.');
+  if (frame.done) throw new Error('Worker connection closed.');
   return frame.value;
 }
 export async function authenticateClient(
@@ -113,9 +119,9 @@ export async function authenticateClient(
     !/^[a-f0-9]{64}$/u.test(response.nonce) ||
     !matchesProof(response.mac, proof(secret, 'server', nonce, response.nonce, instance))
   )
-    throw Error('Worker identity verification failed.');
+    throw new Error('Worker identity verification failed.');
   await send(socket, { t: 'auth', mac: proof(secret, 'client', nonce, response.nonce, instance) });
-  if ((await next(reader)).t !== 'ready') throw Error('Worker handshake failed.');
+  if ((await next(reader)).t !== 'ready') throw new Error('Worker handshake failed.');
 }
 export async function authenticateServer(
   socket: Socket,
@@ -129,7 +135,7 @@ export async function authenticateServer(
     typeof hello.nonce !== 'string' ||
     !/^[a-f0-9]{64}$/u.test(hello.nonce)
   )
-    throw Error('Worker handshake failed.');
+    throw new Error('Worker handshake failed.');
   const nonce = randomBytes(32).toString('hex');
   await send(socket, {
     t: 'proof',
@@ -142,7 +148,7 @@ export async function authenticateServer(
     auth.t !== 'auth' ||
     !matchesProof(auth.mac, proof(secret, 'client', hello.nonce, nonce, instance))
   )
-    throw Error('Worker handshake failed.');
+    throw new Error('Worker handshake failed.');
   await send(socket, { t: 'ready' });
 }
 export function outputChannel(

@@ -3,6 +3,7 @@ import { historyValues, shanghaiTime } from '../presentation/index.js';
 import { renderToolName } from './turn-tail.js';
 import { RenderCard } from './render-card.js';
 import { recordedResult, seriesSegments } from './view-state.js';
+import { keyedRows } from './row-keys.js';
 
 const empty = '—';
 const labels = {
@@ -24,22 +25,28 @@ const formatPercent = (value) => Number.isFinite(value) ? `${percentFormat.forma
 
 function DataTable({ headers, rows, caption }) {
   if (!rows.length) return null;
+  const columns = keyedRows(headers);
   return h('div', { className: 'hf-table-scroll', tabIndex: 0, 'aria-label': caption, role: 'region' },
     h('table', { className: 'hf-table' },
       h('caption', { className: 'hf-sr-only' }, caption),
-      h('thead', null, h('tr', null, headers.map((label, index) => h('th', { key: index, scope: 'col' }, label)))),
-      h('tbody', null, rows.map((row, index) => h('tr', { key: index },
-        row.map((value, column) => h('td', { key: column }, value == null ? empty : String(value))),
+      h('thead', null, h('tr', null, columns.map(({ row: label, key }) => h('th', { key, scope: 'col' }, label)))),
+      h('tbody', null, keyedRows(rows).map(({ row, key }) => h('tr', { key },
+        keyedRows(row).map(({ row: value, key: cellKey }, column) => h('td', { key: columns[column]?.key ?? cellKey }, value == null ? empty : String(value))),
       ))),
     ),
   );
+}
+
+function paginationLabel({ page, totalPages }) {
+  const total = totalPages == null ? '' : '，共 ' + totalPages + ' 页';
+  return `第 ${page} 页${total}`;
 }
 
 function Coverage({ view, count }) {
   const { returned, truncated, missing, pagination, rowUnit = '条' } = view;
   const status = [];
   if (count != null && returned != null) status.push(`显示 ${count} ${rowUnit} · 本次返回 ${returned} ${rowUnit}`);
-  if (pagination?.page != null) status.push(`第 ${pagination.page} 页${pagination.totalPages == null ? '' : `，共 ${pagination.totalPages} 页`}`);
+  if (pagination?.page != null) status.push(paginationLabel(pagination));
   if (pagination?.pageSize != null) status.push(`每页 ${pagination.pageSize} 条`);
   if (pagination?.offset != null) status.push(`偏移 ${pagination.offset}`);
   if (pagination?.limit != null) status.push(`查询上限 ${pagination.limit}`);
@@ -57,11 +64,14 @@ function Snapshot({ view }) {
   const time = shanghaiTime(view.asOf);
   return h('div', { className: 'hf-result-body' },
     h('p', { className: 'hf-note' }, time ? `整批数据最新时点 ${time}（上海时间）` : '数据时点未提供'),
-    view.rows.length ? h('ul', { className: 'hf-snapshots' }, view.rows.map((row, index) => {
+    view.rows.length ? h('ul', { className: 'hf-snapshots' }, keyedRows(view.rows, (row) => row.thscode ?? JSON.stringify(row)).map(({ row, key }) => {
       const change = row.changePct;
-      return h('li', { key: index, className: 'hf-quote' },
+      let tone = '';
+      if (change > 0) tone = 'hf-rise';
+      else if (change < 0) tone = 'hf-fall';
+      return h('li', { key, className: 'hf-quote' },
         h('strong', { className: 'hf-code' }, row.thscode ?? '标的代码缺失'),
-        h('span', { className: `hf-change ${change > 0 ? 'hf-rise' : change < 0 ? 'hf-fall' : ''}`, 'aria-label': `涨跌幅 ${formatPercent(change)}` }, formatPercent(change)),
+        h('span', { className: `hf-change ${tone}`, 'aria-label': `涨跌幅 ${formatPercent(change)}` }, formatPercent(change)),
         h('span', { className: 'hf-note' }, `最新价 ${formatPrice(row.lastPrice)} ${view.currency}`),
       );
     })) : h('p', null, '本次查询没有返回快照。'),
@@ -91,26 +101,26 @@ function Chart({ data }) {
   const tickCount = Math.min(5, dates.length);
   const ticks = Array.from({ length: tickCount }, (_, index) =>
     tickCount === 1 ? 0 : Math.round(index * (dates.length - 1) / (tickCount - 1)));
+  const gridValues = [0, 1, 2, 3, 4].map((step) => min + (max - min) * step / 4);
 
   return h('div', { className: 'hf-chart-scroll', role: 'region', 'aria-label': '历史走势图', tabIndex: 0 },
     h('svg', { className: 'hf-chart', viewBox: '0 0 640 222', role: 'img', 'aria-label': `${metricLabels[metric]}走势，按上海交易日对齐` },
-      [0, 1, 2, 3, 4].map((index) => {
-        const value = min + (max - min) * index / 4;
-        return h('g', { key: index, className: 'hf-chart-axis' },
+      gridValues.map((value) => {
+        return h('g', { key: value, className: 'hf-chart-axis' },
           h('line', { x1: left, x2: right, y1: y(value), y2: y(value) }),
           h('text', { x: left - 9, y: y(value) + 4, textAnchor: 'end' }, format(value)),
         );
       }),
       metric !== 'close' && h('line', { className: 'hf-chart-zero', x1: left, x2: right, y1: y(0), y2: y(0) }),
-      ticks.map((index) => h('text', { key: index, className: 'hf-chart-axis',
+      ticks.map((index) => h('text', { key: dates[index], className: 'hf-chart-axis',
         x: x(index), y: bottom + 22, textAnchor: 'middle' }, dates[index].slice(5))),
-      series.map((group, seriesIndex) => h('g', { className: seriesClass(seriesIndex), key: seriesIndex },
-        seriesSegments(dates, group.values, calendar).map((segment, segmentIndex) => h('g', { key: segmentIndex },
+      keyedRows(series, (group) => group.thscode ?? JSON.stringify(group)).map(({ row: group, key }, seriesIndex) => h('g', { className: seriesClass(seriesIndex), key },
+        seriesSegments(dates, group.values, calendar).map((segment) => h('g', { key: dates[segment[0].index] },
           segment.length > 1 && h('polyline', {
             className: 'hf-chart-line', points: segment.map((point) => `${x(point.index)},${y(point.value)}`).join(' '),
           }),
           (dates.length <= 36 || segment.length === 1) && segment.map((point) => h('circle', {
-            key: point.index, cx: x(point.index), cy: y(point.value), r: 3.3, className: 'hf-chart-point',
+            key: dates[point.index], cx: x(point.index), cy: y(point.value), r: 3.3, className: 'hf-chart-point',
           }, h('title', null, `${group.thscode ?? '代码缺失'} · ${dates[point.index]} · ${format(point.value)}`))),
         )),
       )),
@@ -129,8 +139,9 @@ function History({ view }) {
   const requestInterval = view.start && view.end && (dates[0] !== view.start || dates.at(-1) !== view.end)
     ? `查询区间 ${view.start} 至 ${view.end}` : null;
   const unit = metric === 'close' ? view.currency : '%';
-  const basis = metric === 'daily-change' ? '按所选复权收盘价与前一交易日收盘价计算。'
-    : metric === 'cumulative-return' ? '按所选复权收盘价与图中首日收盘价计算。' : null;
+  let basis = null;
+  if (metric === 'daily-change') basis = '按所选复权收盘价与前一交易日收盘价计算。';
+  else if (metric === 'cumulative-return') basis = '按所选复权收盘价与图中首日收盘价计算。';
   const hasUnshownDates = !view.calendar && view.returnedDates > dates.length;
   return h('div', { className: 'hf-result-body hf-history' },
     h('div', { className: 'hf-chart-head' },
@@ -147,8 +158,8 @@ function History({ view }) {
         ),
       ),
     ),
-    h('ul', { className: 'hf-legend', 'aria-label': '标的与数据时点' }, series.map((group, index) =>
-      h('li', { key: index },
+    h('ul', { className: 'hf-legend', 'aria-label': '标的与数据时点' }, keyedRows(series, (group) => group.thscode ?? JSON.stringify(group)).map(({ row: group, key }, index) =>
+      h('li', { key },
         h('span', { className: `hf-legend-key ${seriesClass(index)}` }),
         h('span', { className: 'hf-code' }, group.thscode ?? '代码缺失'),
         h('span', { className: 'hf-note' }, group.returned ? shanghaiTime(group.asOf) ?? '时点未提供' : '无行情记录'),
@@ -173,15 +184,30 @@ function History({ view }) {
 
 function GenericTable({ view }) {
   const time = shanghaiTime(view.asOf);
+  const emptyMessage = view.resultPath ? '完整查询结果已保存。' : '本次查询没有返回记录。';
   return h('div', { className: 'hf-result-body' },
     time && h('p', { className: 'hf-note' }, `数据时点 ${time}（上海时间）`),
     view.rows.length ? h(DataTable, {
       headers: view.columns.map((column) => Object.hasOwn(fieldLabels, column) ? fieldLabels[column] : column),
       rows: view.rows, caption: '查询结果预览',
-    }) : h('p', null, view.resultPath ? '完整查询结果已保存。' : '本次查询没有返回记录。'),
+    }) : h('p', null, emptyMessage),
     view.moreFields && h('p', { className: 'hf-note' }, '表格展示部分字段。'),
     h(Coverage, { view, count: view.rows.length }),
   );
+}
+
+function resultContent(view, error, summary) {
+  if (error) return h('div', { className: 'hf-result-body' },
+    h('p', { className: 'hf-error', role: 'alert' }, error.message ?? error.reason ?? '结果暂时无法显示。'),
+    error.requestId && h('p', { className: 'hf-note' }, `请求标识 ${error.requestId}`));
+  switch (view?.kind) {
+    case 'snapshot': return h(Snapshot, { view });
+    case 'history': return h(History, { view });
+    case 'table': return h(GenericTable, { view });
+    default: return h('div', { className: 'hf-result-body' }, summary ? h('details', { className: 'hf-details' },
+      h('summary', null, '查看查询回执'), h('pre', { className: 'hf-raw' }, summary),
+    ) : h('p', null, '当前记录没有可展示的回执。'));
+  }
 }
 
 export function FinanceToolView({ phase, block, openFile, inspect }) {
@@ -192,18 +218,11 @@ export function FinanceToolView({ phase, block, openFile, inspect }) {
   const { view, error, summary } = recordedResult(block);
   if (view?.version === 1) return h(RenderCard, { view });
   const capability = view?.capability;
-  const title = Object.hasOwn(labels, capability) ? labels[capability] : capability ?? (rendering ? '金融数据卡片' : '金融数据查询');
+  const defaultTitle = rendering ? '金融数据卡片' : '金融数据查询';
+  const title = Object.hasOwn(labels, capability) ? labels[capability] : capability ?? defaultTitle;
   return h('section', { className: 'hf-widget hf-result', 'aria-labelledby': id },
     h('header', { className: 'hf-result-head' }, h('h3', { id }, title)),
-    error ? h('div', { className: 'hf-result-body' },
-      h('p', { className: 'hf-error', role: 'alert' }, error.message ?? error.reason ?? '结果暂时无法显示。'),
-      error.requestId && h('p', { className: 'hf-note' }, `请求标识 ${error.requestId}`),
-    ) : view?.kind === 'snapshot' ? h(Snapshot, { view })
-      : view?.kind === 'history' ? h(History, { view })
-        : view?.kind === 'table' ? h(GenericTable, { view })
-          : h('div', { className: 'hf-result-body' }, summary ? h('details', { className: 'hf-details' },
-            h('summary', null, '查看查询回执'), h('pre', { className: 'hf-raw' }, summary),
-          ) : h('p', null, '当前记录没有可展示的回执。')),
+    resultContent(view, error, summary),
     (view?.resultPath || (!view && inspect)) && h('footer', { className: 'hf-result-footer' },
       view?.resultPath && openFile && h('button', { type: 'button', className: 'hf-button', onClick: () => openFile(view.resultPath) }, '打开完整结果'),
       !view && inspect && h('button', { type: 'button', className: 'hf-button', onClick: inspect }, '查看调用详情'),

@@ -5,18 +5,18 @@ import { deliveredOAuthConfig } from '../dist/infrastructure/credentials/oauth-c
 
 export function connectorFiles(product, version, authorizationDomain, connectorVersion = version) {
   if (!product)
-    throw Error('OAuth service configuration must be delivered before packaging a connector.');
+    throw new Error('OAuth service configuration must be delivered before packaging a connector.');
   if (
     !/^[a-z0-9.-]+$/u.test(authorizationDomain ?? '') ||
     !product.endpointOrigins.includes(`https://${authorizationDomain}`)
   )
-    throw Error('Provide the approved authorization domain from the delivered configuration.');
+    throw new Error('Provide the approved authorization domain from the delivered configuration.');
   if (
     ![version, connectorVersion].every((value) =>
       /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/u.test(value),
     )
   )
-    throw Error('Exact CLI and connector release versions are required.');
+    throw new Error('Exact CLI and connector release versions are required.');
   const platforms = (command) =>
     Object.fromEntries(
       ['darwin', 'linux', 'win32'].map((platform) => [platform, command(platform)]),
@@ -70,7 +70,7 @@ export function connectorFiles(product, version, authorizationDomain, connectorV
       unAuth: platforms(
         (p) => `hithink-finance${p === 'win32' ? '.cmd' : ''} auth logout --all --format json`,
       ),
-      statusMatch: '"connected"\\s*:\\s*true',
+      statusMatch: String.raw`"connected"\s*:\s*true`,
       authUrlDomain: authorizationDomain,
     },
   };
@@ -79,7 +79,7 @@ export function connectorFiles(product, version, authorizationDomain, connectorV
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [destination, domain, connectorVersion] = process.argv.slice(2);
   if (!destination)
-    throw Error(
+    throw new Error(
       'Usage: node scripts/package-workbuddy.mjs <new-output-directory> <approved-auth-domain> [connector-version]',
     );
   const root = fileURLToPath(new URL('../', import.meta.url));

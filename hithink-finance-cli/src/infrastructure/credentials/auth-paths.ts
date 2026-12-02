@@ -3,14 +3,16 @@ import path from 'node:path';
 import { CliError } from '../../contracts/errors.js';
 
 export function authError(code: string, message: string, storage = false): CliError {
+  const storageHint =
+    code === 'AUTH_MIGRATION_REQUIRED'
+      ? 'Run `hithink-finance auth migrate`, then retry the command.'
+      : 'Check credential file permissions and run `hithink-finance doctor`.';
   return new CliError({
     code,
     message,
     category: storage ? 'local-data' : 'authentication',
     hint: storage
-      ? code === 'AUTH_MIGRATION_REQUIRED'
-        ? 'Run `hithink-finance auth migrate`, then retry the command.'
-        : 'Check credential file permissions and run `hithink-finance doctor`.'
+      ? storageHint
       : 'Run `hithink-finance auth status`, then log in or select an available method.',
     retryable: false,
     exitCode: storage ? 5 : 3,
@@ -36,7 +38,7 @@ export function authPaths(
   let directory: string;
   try {
     directory = home();
-    if (!path.isAbsolute(directory)) throw Error();
+    if (!path.isAbsolute(directory)) throw new Error('The operating system home must be absolute.');
   } catch {
     throw authError(
       'AUTH_HOME_UNAVAILABLE',

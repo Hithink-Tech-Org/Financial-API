@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import {
   OAuthClient,
   deliveredOAuthConfig,
+  validateOAuthProduct,
   type OAuthProductConfig,
 } from '../../src/infrastructure/credentials/oauth-client.js';
 
@@ -17,6 +18,16 @@ const product: OAuthProductConfig = {
   apiOrigin: 'https://api.example.test',
   refreshRotation: 'required',
 };
+
+test('validates the service delivery before preparing authorization state', () => {
+  expect(() => validateOAuthProduct(undefined)).toThrowError(
+    expect.objectContaining({ code: 'AUTH_OAUTH_NOT_CONFIGURED' }),
+  );
+  expect(() =>
+    validateOAuthProduct({ ...product, apiOrigin: 'http://api.example.test' }),
+  ).toThrowError(expect.objectContaining({ code: 'AUTH_OAUTH_CONFIGURATION' }));
+  expect(() => validateOAuthProduct(product)).not.toThrow();
+});
 test('default OAuth uses the delivered production public client', async () => {
   const delivered = deliveredOAuthConfig();
   expect(delivered).toEqual({

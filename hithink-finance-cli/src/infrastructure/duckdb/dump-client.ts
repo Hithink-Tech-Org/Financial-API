@@ -1,7 +1,7 @@
 import type { AuthSession } from '../../application/ports/auth-provider.js';
 import { FuyaoClient } from '../fuyao/client.js';
 import { z } from 'zod';
-import { CliError } from '../../contracts/errors.js';
+import { cancelledError, CliError, throwIfCancelled } from '../../contracts/errors.js';
 /**
  * Fuyao 数据转储下载客户端模块
  *
@@ -23,10 +23,8 @@ import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { Transform } from 'node:stream';
-import { cancelledError, throwIfCancelled } from '../../contracts/errors.js';
 
 /**
  * 支持的转储数据类型
@@ -215,9 +213,29 @@ async function signDump(
   });
   const result = await client.request({
     path: url.pathname,
-    schema: z.object({ presigned_url: z.string().url() }),
+    schema: z.object({ presigned_url: z.url() }),
   });
   return new URL(result.data.presigned_url);
+}
+
+async function downloadSignedDump(
+  options: FetchFuyaoDumpOptions,
+  fetchImplementation: typeof fetch,
+  authRefreshBudget: { used: boolean },
+): Promise<FetchedDump> {
+  const signedUrl = await signDump(options, fetchImplementation, authRefreshBudget);
+  const target = path.join(options.cacheDir, `${options.kind}.parquet`);
+  const downloaded = await downloadDump(
+    signedUrl,
+    target,
+    undefined,
+    fetchImplementation,
+    options.onProgress === undefined
+      ? undefined
+      : (event) => options.onProgress?.({ ...event, kind: options.kind }),
+    options.signal,
+  );
+  return { ...downloaded, releaseId: releaseId(signedUrl) };
 }
 
 /**
@@ -243,21 +261,7 @@ export async function fetchFuyaoDump(options: FetchFuyaoDumpOptions): Promise<Fe
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       throwIfCancelled(options.signal);
-      // 第一步：获取预签名下载 URL
-      const signedUrl = await signDump(options, fetchImplementation, authRefreshBudget);
-      // 第二步：下载文件，保存为 {kind}.parquet
-      const target = path.join(options.cacheDir, `${options.kind}.parquet`);
-      const downloaded = await downloadDump(
-        signedUrl,
-        target,
-        undefined,
-        fetchImplementation,
-        options.onProgress === undefined
-          ? undefined
-          : (event) => options.onProgress?.({ ...event, kind: options.kind }),
-        options.signal,
-      );
-      return { ...downloaded, releaseId: releaseId(signedUrl) };
+      return await downloadSignedDump(options, fetchImplementation, authRefreshBudget);
     } catch (error) {
       if (options.signal?.aborted === true) throw cancelledError();
       if (error instanceof CliError && !error.retryable) throw error;

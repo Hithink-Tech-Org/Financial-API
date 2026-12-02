@@ -64,10 +64,19 @@ function seriesOption(data, template, theme) {
     offset: Math.floor(index / 2) * 57,
     scale: line, splitLine: { show: index === 0, lineStyle: { color: theme.border } },
   }));
+  let gridRight = seriesFields.length > 1 ? 67 : 20;
+  if (rankingZoom) gridRight = 47;
+  let dataZoom;
+  if (zoom) dataZoom = zoomAxes([0], theme);
+  else if (rankingZoom) dataZoom = [
+    { type: 'slider', yAxisIndex: [0], right: 7, top: 38, bottom: 32, width: 20, showDetail: false,
+      showDataShadow: false, brushSelect: false, borderColor: theme.border, fillerColor: theme.selection,
+      startValue: 0, endValue: 11 },
+  ];
   return {
     color: theme.palette,
     grid: { left: (ranking ? 126 : 62) + Math.floor((seriesFields.length - 1) / 2) * 57,
-      right: (rankingZoom ? 47 : seriesFields.length > 1 ? 67 : 20)
+      right: gridRight
         + Math.max(0, Math.floor((seriesFields.length - 2) / 2)) * 57,
       top: legend ? 36 : 17, bottom: zoom ? 53 : 34 },
     xAxis: ranking ? value : category,
@@ -81,11 +90,7 @@ function seriesOption(data, template, theme) {
         return `${plot.name}  ${formatValue(plot.values[index], plot.field)}`;
       })].join('\n');
     }),
-    dataZoom: zoom ? zoomAxes([0], theme) : rankingZoom ? [
-      { type: 'slider', yAxisIndex: [0], right: 7, top: 38, bottom: 32, width: 20, showDetail: false,
-        showDataShadow: false, brushSelect: false, borderColor: theme.border, fillerColor: theme.selection,
-        startValue: 0, endValue: 11 },
-    ] : undefined,
+    dataZoom,
     series: plots.map(({ name, values }, index) => ({
       name, data: values, type: line ? 'line' : 'bar',
       ...(ranking ? { xAxisIndex: axes[index] } : { yAxisIndex: axes[index] }),
@@ -97,7 +102,7 @@ function seriesOption(data, template, theme) {
 
 function themeOf(element) {
   const style = getComputedStyle(element);
-  const dark = document.body.hasAttribute('data-ds-dark-theme');
+  const dark = document.body.dataset.dsDarkTheme !== undefined;
   // Computed color resolves host custom properties; the chart palette uses concrete colors.
   return {
     text: style.color, muted: dark ? '#aeb9c9' : '#526076', border: dark ? '#394352' : '#e3e8ef',

@@ -55,6 +55,50 @@ function terminalLink(label: string, url: string, enabled: boolean): string {
   return enabled ? `\u001B]8;;${url}\u0007${label}\u001B]8;;\u0007` : url;
 }
 
+function presentedEnvelope(result: Envelope, context: CliContext): Envelope {
+  if (result.ok && result.command.startsWith('auth.'))
+    result = { ...result, data: authenticationResult(result.data, context.debug) };
+  if (!result.ok && context.language === 'zh-CN') {
+    const translated = chineseAuthenticationErrors[result.error.code];
+    if (translated)
+      return { ...result, error: { ...result.error, message: translated[0], hint: translated[1] } };
+    if (result.command.startsWith('auth') && result.error.code === 'UPSTREAM_NETWORK_FAILURE')
+      return {
+        ...result,
+        error: {
+          ...result.error,
+          message: '登录验证暂时无法连接数据服务。',
+          hint: '检查网络或数据服务状态，然后重新运行 hithink-finance auth login。',
+        },
+      };
+  }
+  return result;
+}
+
+function renderError(result: Extract<Envelope, { ok: false }>, context: CliContext): string {
+  const label =
+    context.language === 'zh-CN' && result.command.startsWith('auth') ? '错误' : 'Error';
+  const errorLabel = red(`${label} (${result.error.code})`, context.color);
+  const lines = [
+    `hithink-finance v${result.meta.cliVersion} — ${errorLabel}: ${result.error.message}`,
+    result.error.hint,
+  ];
+  if (result.error.reportUrl !== undefined)
+    lines.push(`Report: ${terminalLink('open issue form', result.error.reportUrl, context.color)}`);
+  if (result.meta.diagnostics !== undefined)
+    lines.push(`Request ID: ${result.meta.diagnostics.requestId}`, result.meta.diagnostics.stack);
+  return `${lines.join('\n')}\n`;
+}
+
+async function writeCsv(
+  stream: NodeJS.WriteStream,
+  data: unknown,
+  signal: AbortSignal,
+): Promise<void> {
+  for (const line of csvLines(data))
+    if (!stream.write(line)) await once(stream, 'drain', { signal });
+}
+
 /**
  * 将 Envelope 渲染到正确的输出流。
  *
@@ -71,25 +115,7 @@ function terminalLink(label: string, url: string, enabled: boolean): string {
  * @param context - CLI 运行时上下文
  */
 export async function renderResult(result: Envelope, context: CliContext): Promise<void> {
-  if (result.ok && result.command.startsWith('auth.'))
-    result = { ...result, data: authenticationResult(result.data, context.debug) };
-  if (!result.ok && context.language === 'zh-CN') {
-    const translated = chineseAuthenticationErrors[result.error.code];
-    if (translated)
-      result = {
-        ...result,
-        error: { ...result.error, message: translated[0], hint: translated[1] },
-      };
-    else if (result.command.startsWith('auth') && result.error.code === 'UPSTREAM_NETWORK_FAILURE')
-      result = {
-        ...result,
-        error: {
-          ...result.error,
-          message: '登录验证暂时无法连接数据服务。',
-          hint: '检查网络或数据服务状态，然后重新运行 hithink-finance auth login。',
-        },
-      };
-  }
+  result = presentedEnvelope(result, context);
   // 成功结果输出到 stdout，错误输出到 stderr
   const stream = result.ok ? context.stdout : context.stderr;
   const format = resolvedFormat(context);
@@ -105,31 +131,13 @@ export async function renderResult(result: Envelope, context: CliContext): Promi
   }
 
   if (format === 'csv' && result.ok) {
-    for (const line of csvLines(result.data)) {
-      if (!stream.write(line)) await once(stream, 'drain', { signal: context.signal });
-    }
+    await writeCsv(stream, result.data, context.signal);
     return;
   }
 
   // 表格模式下的错误输出
   if (!result.ok) {
-    const label =
-      context.language === 'zh-CN' && result.command.startsWith('auth') ? '错误' : 'Error';
-    const errorLabel = red(`${label} (${result.error.code})`, context.color);
-    const lines = [
-      `hithink-finance v${result.meta.cliVersion} — ${errorLabel}: ${result.error.message}`,
-      result.error.hint,
-    ];
-    if (result.error.reportUrl !== undefined) {
-      lines.push(
-        `Report: ${terminalLink('open issue form', result.error.reportUrl, context.color)}`,
-      );
-    }
-    if (result.meta.diagnostics !== undefined) {
-      lines.push(`Request ID: ${result.meta.diagnostics.requestId}`);
-      lines.push(result.meta.diagnostics.stack);
-    }
-    stream.write(`${lines.join('\n')}\n`);
+    stream.write(renderError(result, context));
     return;
   }
 

@@ -82,6 +82,24 @@ function transient(error) {
   return ['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code);
 }
 
+function readLockEntryFailed(error) {
+  if (!transient(error)) throw error;
+  return null;
+}
+
+async function recoverDirectoryLock(lock, nextOwnerCheck) {
+  const canonical = await realpath(lock).catch(readLockEntryFailed);
+  if (canonical && canonical !== lock) throw new Error('Invalid dashboard writer lock');
+  const entries = canonical && await readdir(lock).catch(readLockEntryFailed);
+  if (entries?.length === 0) await release(lock);
+  if (entries?.length === 1 && performance.now() >= nextOwnerCheck) {
+    nextOwnerCheck = performance.now() + 250;
+    const match = /^([1-9]\d*)-(?:([a-f0-9]{64})-)?[a-f0-9-]{36}$/.exec(entries[0]);
+    if (match && await abandoned(Number(match[1]), match[2])) await release(lock, entries[0]);
+  }
+  return nextOwnerCheck;
+}
+
 async function directoryLock(config, signal, run) {
   writerIdentity ??= processIdentity(process.pid);
   const identity = await writerIdentity;
@@ -101,21 +119,7 @@ async function directoryLock(config, signal, run) {
         active = true;
       } catch (error) {
         if (!['EEXIST', 'ENOTEMPTY'].includes(error.code) && !transient(error)) throw error;
-        const canonical = await realpath(lock).catch((failure) => {
-          if (!transient(failure)) throw failure;
-          return null;
-        });
-        if (canonical && canonical !== lock) throw new Error('Invalid dashboard writer lock');
-        const entries = canonical && await readdir(lock).catch((failure) => {
-          if (!transient(failure)) throw failure;
-          return null;
-        });
-        if (entries?.length === 0) await release(lock);
-        if (entries?.length === 1 && performance.now() >= nextOwnerCheck) {
-          nextOwnerCheck = performance.now() + 250;
-          const match = /^([1-9]\d*)-(?:([a-f0-9]{64})-)?[a-f0-9-]{36}$/.exec(entries[0]);
-          if (match && await abandoned(Number(match[1]), match[2])) await release(lock, entries[0]);
-        }
+        nextOwnerCheck = await recoverDirectoryLock(lock, nextOwnerCheck);
         if (performance.now() >= until) throw busy();
         await wait(retryMs, undefined, { signal });
       }

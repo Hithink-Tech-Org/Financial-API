@@ -51,25 +51,31 @@ const sourceLabels = { local: '本地数据', remote: '远端数据', mixed: '�
 const statusLabels = { ok: '实时查询', partial: '部分数据可用', empty: '暂无数据' };
 const dataDate = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short' });
 
+function formControl(name, id, type) {
+  if (typeof type === 'object') {
+    const control = make('select', '', { id, name });
+    for (const [value, label] of Object.entries(type)) control.append(make('option', label, { value }));
+    return control;
+  }
+  const control = make('input', '', { id, name });
+  control.type = ['number', 'date'].includes(type) ? type : 'text';
+  if (name === 'base') {
+    control.min = '1';
+    control.step = '0.01';
+  }
+  if (name === 'day') {
+    control.min = '1';
+    control.max = '28';
+  }
+  return control;
+}
+
 function mountForm(page, params, apply) {
   const form = make('form', '', { class: 'toolbar', 'data-query': '' });
   for (const [name, title, fallback, type] of fields[page]) {
     const id = `query-${name}`;
     const group = make('div', '', { class: type === 'grow' ? 'field grow' : 'field' });
-    const control = make(typeof type === 'object' ? 'select' : 'input', '', { id, name });
-    if (typeof type === 'object') {
-      for (const [value, label] of Object.entries(type)) control.append(make('option', label, { value }));
-    } else {
-      control.type = ['number', 'date'].includes(type) ? type : 'text';
-      if (name === 'base') {
-        control.min = '1';
-        control.step = '0.01';
-      }
-      if (name === 'day') {
-        control.min = '1';
-        control.max = '28';
-      }
-    }
+    const control = formControl(name, id, type);
     control.value = params[name] ?? fallback;
     group.append(make('label', title, { for: id }), control);
     form.append(group);
@@ -79,7 +85,7 @@ function mountForm(page, params, apply) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const next = Object.fromEntries([...new FormData(form)]
-      .map(([name, value]) => [name, String(value).trim()]).filter(([, value]) => value));
+      .map(([name, value]) => [name, typeof value === 'string' ? value.trim() : Object.prototype.toString.call(value)]).filter(([, value]) => value));
     apply(next);
   });
   $('#query').replaceChildren(form);
@@ -107,8 +113,9 @@ function renderDataStatus(data) {
     const details = make('details', '', { class: 'board-source notice' });
     const list = make('ul', '');
     for (const source of data.freshness) {
-      const moment = source.updated_at ? `数据时间 ${dataDate.format(source.updated_at)}`
-        : source.fetched_at ? `查询时间 ${time(source.fetched_at)}` : '';
+      let moment = '';
+      if (source.updated_at) moment = `数据时间 ${dataDate.format(source.updated_at)}`;
+      else if (source.fetched_at) moment = `查询时间 ${time(source.fetched_at)}`;
       const status = freshnessStatus[source.status] ?? '暂不可用';
       list.append(make('li', [source.label, sourceLabels[source.source], status, moment, source.message].filter(Boolean).join(' · ')));
     }
@@ -128,7 +135,7 @@ function refreshDelay(page) {
   return { 'stock-sector-index': 15_000, 'limit-break': 30_000 }[page] ?? 60_000;
 }
 
-export function startOfficialBoard({ token, params, withNavigation }) {
+export function startOfficialBoard({ token, params, withNavigation, parentOrigin }) {
   const page = document.body.dataset.page;
   const content = $('#content');
   const mode = $('#mode');
@@ -182,14 +189,24 @@ export function startOfficialBoard({ token, params, withNavigation }) {
       hasData = false;
       updated.textContent = '';
     }
+    let title = '暂时无法加载看板';
+    let actionLabel = '重试';
+    if (hasData) title = '更新失败，显示上次查询结果';
+    if (localSetup) {
+      title = '准备本地数据';
+      actionLabel = '打开设置';
+    }
+    if (authNeeded) {
+      title = '连接金融数据账号';
+      actionLabel = '打开账号';
+    }
     const card = statusCard(
-      authNeeded ? '连接金融数据账号' : localSetup ? '准备本地数据'
-        : hasData ? '更新失败，显示上次查询结果' : '暂时无法加载看板',
+      title,
       error?.message ?? '请点击“刷新数据”重试。',
       true,
     );
     card.id = 'load-error';
-    const action = make('button', authNeeded ? '打开账号' : localSetup ? '打开设置' : '重试', {
+    const action = make('button', actionLabel, {
       class: 'board-state-action primary', type: 'button',
     });
     action.addEventListener('click', () => authNeeded || localSetup ? send({ type: 'account' }) : load());
@@ -256,6 +273,6 @@ export function startOfficialBoard({ token, params, withNavigation }) {
     disposeCharts();
     bridge.port1.close();
   }, { once: true });
-  parent.postMessage({ type: officialBoardChannel, token }, '*', [bridge.port2]);
+  parent.postMessage({ type: officialBoardChannel, token }, parentOrigin, [bridge.port2]);
   load();
 }

@@ -37,6 +37,33 @@ export interface AuthorizationAttempt {
   verifier: string;
 }
 
+export function validateOAuthProduct(
+  product: OAuthProductConfig | undefined,
+): asserts product is OAuthProductConfig {
+  if (!product)
+    throw authError(
+      'AUTH_OAUTH_NOT_CONFIGURED',
+      'OAuth service configuration is awaiting delivery. API key login is available.',
+    );
+  for (const value of [
+    product.issuer,
+    product.discovery,
+    product.apiOrigin,
+    ...product.endpointOrigins,
+  ]) {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash)
+      throw authError('AUTH_OAUTH_CONFIGURATION', 'OAuth requires trusted HTTPS endpoints.');
+  }
+  if (!product.clientId || !product.resource || !product.scopes.includes('offline_access'))
+    throw authError(
+      'AUTH_OAUTH_CONFIGURATION',
+      'OAuth resource and renewal configuration is incomplete.',
+    );
+}
+
+type TokenResponse = oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
+
 export class OAuthClient implements OAuthTransport {
   readonly binding: string;
   readonly apiOrigin: string;
@@ -47,27 +74,8 @@ export class OAuthClient implements OAuthTransport {
     product = deliveredOAuthConfig(),
     private readonly fetchImplementation: typeof fetch = globalThis.fetch,
   ) {
-    if (!product)
-      throw authError(
-        'AUTH_OAUTH_NOT_CONFIGURED',
-        'OAuth service configuration is awaiting delivery. API key login is available.',
-      );
+    validateOAuthProduct(product);
     this.product = product;
-    for (const value of [
-      product.issuer,
-      product.discovery,
-      product.apiOrigin,
-      ...product.endpointOrigins,
-    ]) {
-      const url = new URL(value);
-      if (url.protocol !== 'https:' || url.username || url.password || url.hash)
-        throw authError('AUTH_OAUTH_CONFIGURATION', 'OAuth requires trusted HTTPS endpoints.');
-    }
-    if (!product.clientId || !product.resource || !product.scopes.includes('offline_access'))
-      throw authError(
-        'AUTH_OAUTH_CONFIGURATION',
-        'OAuth resource and renewal configuration is incomplete.',
-      );
     this.useOidc = product.scopes.includes('openid');
     this.apiOrigin = new URL(product.apiOrigin).origin;
     this.binding = createHash('sha256').update(JSON.stringify(product)).digest('hex');
@@ -120,10 +128,10 @@ export class OAuthClient implements OAuthTransport {
         response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !==
           'application/json'
       )
-        throw Error('Discovery response');
+        throw new Error('Discovery response');
       const document: unknown = await response.json();
       if (!document || typeof document !== 'object' || Array.isArray(document))
-        throw Error('Discovery metadata');
+        throw new Error('Discovery metadata');
       const config = new oidc.Configuration(
         document as oidc.ServerMetadata,
         this.product.clientId,
@@ -222,11 +230,7 @@ export class OAuthClient implements OAuthTransport {
     return config;
   }
 
-  private tokens(
-    response: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers,
-    previous?: StoredCredential,
-    oldSecret?: Record<string, string>,
-  ): OAuthTokens {
+  private identityClaims(response: TokenResponse, previous?: StoredCredential) {
     const claims = this.useOidc ? response.claims() : undefined;
     const now = Date.now() / 1000;
     if (
@@ -238,12 +242,21 @@ export class OAuthClient implements OAuthTransport {
           claims.exp <= claims.iat ||
           (claims.azp !== undefined && claims.azp !== this.product.clientId)))
     )
-      throw Error('identity contract');
+      throw new Error('identity contract');
     if (
       (!previous && (!response.refresh_token || (this.useOidc && !claims))) ||
       (claims && (!claims.sub || (previous && claims.sub !== previous.subject)))
     )
-      throw Error('identity');
+      throw new Error('identity');
+    return claims;
+  }
+
+  private tokens(
+    response: TokenResponse,
+    previous?: StoredCredential,
+    oldSecret?: Record<string, string>,
+  ): OAuthTokens {
+    const claims = this.identityClaims(response, previous);
     const subject = this.useOidc ? (claims?.sub ?? previous?.subject) : undefined;
     const scope = response.scope ?? previous?.granted_scope ?? this.product.scopes.join(' ');
     if (
@@ -252,20 +265,20 @@ export class OAuthClient implements OAuthTransport {
       !Number.isFinite(response.expires_in) ||
       response.expires_in! <= 0
     )
-      throw Error('token contract');
+      throw new Error('token contract');
     const granted = new Set(scope.split(' '));
     const prior = previous?.granted_scope?.split(' ');
     if (
       this.product.scopes.some((s) => !granted.has(s)) ||
       (prior && [...granted].some((s) => !prior.includes(s)))
     )
-      throw Error('scope');
+      throw new Error('scope');
     const refresh =
       response.refresh_token ??
       (previous && this.product.refreshRotation === 'reusable'
         ? oldSecret?.refresh_token
         : undefined);
-    if (!refresh) throw Error('refresh contract');
+    if (!refresh) throw new Error('refresh contract');
     return {
       access_token: response.access_token,
       refresh_token: refresh,
@@ -278,7 +291,7 @@ export class OAuthClient implements OAuthTransport {
 
   async exchange(attempt: AuthorizationAttempt, callback: URL): Promise<OAuthTokens> {
     try {
-      if (this.useOidc && !attempt.nonce) throw Error('OIDC nonce missing');
+      if (this.useOidc && !attempt.nonce) throw new Error('OIDC nonce missing');
       const result = await oidc.authorizationCodeGrant(
         await this.grantConfig(),
         callback,

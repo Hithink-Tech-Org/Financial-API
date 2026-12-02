@@ -17,7 +17,8 @@ async function readStatus(cli, signal) {
   const method = data.active_method;
   const credentialState = (name) => {
     const state = data.credentials?.[name]?.state;
-    return credentialStates.has(state) ? state : (data.connected && method === name ? 'available' : 'missing');
+    if (credentialStates.has(state)) return state;
+    return data.connected && method === name ? 'available' : 'missing';
   };
   return {
     connected: data.connected,
@@ -28,6 +29,14 @@ async function readStatus(cli, signal) {
 
 function failure(error, status = signedOut) {
   return { ...reply(status, 'error', { error: publicError(error) }), ok: false };
+}
+
+function safeKeyFailure(error, submittedKey) {
+  const { code, message } = publicError(error);
+  if (code.includes(submittedKey) || message.includes(submittedKey)) {
+    return new FinanceError('FINANCE_KEY_VERIFICATION_FAILED', 'API Key 验证未完成。请检查凭证后重试。');
+  }
+  return new FinanceError(code, message);
 }
 
 export function createAccount(cli, signal) {
@@ -164,7 +173,8 @@ export function createAccount(cli, signal) {
       }
       try {
         snapshot = await readStatus(cli, signal);
-        return problem ? failure(problem, snapshot) : reply(snapshot, snapshot.connected ? 'connected' : 'idle');
+        if (problem) return failure(problem, snapshot);
+        return reply(snapshot, snapshot.connected ? 'connected' : 'idle');
       } catch (error) {
         return failure(problem ?? (stdin === undefined ? error : safeKeyFailure(error, stdin)), snapshot);
       } finally {
@@ -173,14 +183,6 @@ export function createAccount(cli, signal) {
       }
     })();
     return change;
-  }
-
-  function safeKeyFailure(error, submittedKey) {
-    const { code, message } = publicError(error);
-    if (code.includes(submittedKey) || message.includes(submittedKey)) {
-      return new FinanceError('FINANCE_KEY_VERIFICATION_FAILED', 'API Key 验证未完成。请检查凭证后重试。');
-    }
-    return new FinanceError(code, message);
   }
 
   function loginApiKey(peer, value) {

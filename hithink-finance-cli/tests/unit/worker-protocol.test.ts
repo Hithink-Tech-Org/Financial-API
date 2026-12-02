@@ -36,3 +36,17 @@ test('frames preserve fragmented UTF8 and bound input before JSON parsing', asyn
   expect(values).toEqual([value]);
   await expect(frames(Readable.from([Buffer.alloc(100)]), 20).next()).rejects.toThrow();
 });
+
+test.each(['null\n', '[]\n', '1\n', '"value"\n', '{broken}\n', '\n'])(
+  'rejects an invalid worker frame %j',
+  async (input) => {
+    await expect(frames(Readable.from([input])).next()).rejects.toThrow('Invalid worker frame.');
+  },
+);
+
+test('reads multiple frames from one chunk and rejects an unfinished final frame', async () => {
+  const reader = frames(Readable.from(['{"t":"first"}\n{"t":"second"}\n{"t":']));
+  await expect(reader.next()).resolves.toMatchObject({ value: { t: 'first' }, done: false });
+  await expect(reader.next()).resolves.toMatchObject({ value: { t: 'second' }, done: false });
+  await expect(reader.next()).rejects.toThrow('Incomplete worker frame.');
+});

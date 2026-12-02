@@ -238,7 +238,10 @@ async function hotRank({ read }, params, now) {
   const riseRows = byCode(rise.rows.slice(0, 20));
   const historyRows = byCode(history.rows.slice(0, 30));
   const complete = (result) => ['ok', 'empty'].includes(result.receipt.status) && result.rows.every((row) => code(row.thscode));
-  const comparison = (matched, boardComplete, symbol) => matched ? true : boardComplete && symbol ? false : null;
+  const comparison = (matched, boardComplete, symbol) => {
+    if (matched) return true;
+    return boardComplete && symbol ? false : null;
+  };
   const dayComplete = complete(dayRank);
   const riseComplete = complete(rise);
   const hourRows = hour.rows.slice(0, 30).map((row) => {
@@ -246,8 +249,10 @@ async function hotRank({ read }, params, now) {
     const dayMatch = dayRows.get(symbol);
     const persist = comparison(dayMatch, dayComplete, symbol);
     const fast = comparison(riseRows.get(symbol), riseComplete, symbol);
-    const classification = fast === true ? 'rising' : persist === true ? 'persistent'
-      : fast === false && persist === false ? 'hour-only' : null;
+    let classification = null;
+    if (fast === true) classification = 'rising';
+    else if (persist === true) classification = 'persistent';
+    else if (fast === false && persist === false) classification = 'hour-only';
     return { ...row, persist, fast, classification, day_rank: number(dayMatch?.rank), history_rank: number(historyRows.get(symbol)?.rank) };
   });
   const comparedCount = (field, boardComplete) => complete(hour) && boardComplete && hourRows.every((row) => row[field] !== null)
@@ -350,7 +355,7 @@ async function linkage({ read, mark }, params, now) {
       missing: memberCodes.length - changes.length, requested: memberCodes.length,
       total: members.data ? members.receipt.count : null, limit: memberSampleLimit, scope: 'first-eligible-constituents',
       ratio: changes.length ? +(rising / changes.length * 100).toFixed(1) : null,
-      leaders: changes.sort((a, b) => number(b.price_change_ratio_pct) - number(a.price_change_ratio_pct)).slice(0, 8),
+      leaders: changes.toSorted((a, b) => number(b.price_change_ratio_pct) - number(a.price_change_ratio_pct)).slice(0, 8),
     },
     quotes: { stock: byCode(stockQuote.rows).get(stock) ?? {}, sector: indices.get(sector) ?? {}, index: indices.get(index) ?? {} },
     bars: stockBars.slice(-120), series: [series(stock, '#d9343e', stockBars),

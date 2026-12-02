@@ -30,7 +30,8 @@ export function pageContent(title, html) {
   }
   if (Buffer.byteLength(html) > maxPageBytes) throw pageError('PAGE_TOO_LARGE', 'HTML 页面大小上限为 1 MiB。');
   if (
-    /<(?:script|iframe|frame|embed|source|video|audio)\b[^>]*\b(?:src|srcset)\s*=|<link\b[^>]*\bhref\s*=|<base\b/iu.test(html)
+    /<(?:script|iframe|frame|embed|source|video|audio)\b[^>]*\bsrc(?:set)?\s*=/iu.test(html) ||
+    /<link\b[^>]*\bhref\s*=|<base\b/iu.test(html)
   ) throw pageError('EXTERNAL_RESOURCE', '请把脚本、样式和其他资源内嵌到 HTML 中。');
   for (const [tag] of html.matchAll(/<img\b[^>]*>/giu)) {
     const source = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag);
@@ -51,7 +52,7 @@ function conflict() {
 }
 
 function revisions(files) {
-  return files.map((entry) => (entry.isFile() ? Number(versionFile.exec(entry.name)?.[1]) : NaN))
+  return files.map((entry) => (entry.isFile() ? Number(versionFile.exec(entry.name)?.[1]) : Number.NaN))
     .filter(isRevision).sort((a, b) => b - a);
 }
 
@@ -71,6 +72,25 @@ async function isManagedDirectory(path) {
 
 const htmlName = (revision, blob) => `revision-${revision}-${blob}.html`;
 
+async function readRevision(path, id, revision, { includeHtml, legacy, signal }) {
+  const pointer = await regularFile(path, `${revision}.json`, 36);
+  if (!pointer) throw new Error('Invalid page revision');
+  const blob = await readFile(pointer, 'utf8');
+  if (blob === '-') return { id, revision, deleted: true };
+  if (!isPageId(blob)) throw new Error('Invalid page revision');
+  const payload = await regularFile(path, `${blob}.page`, maxSavedBlob);
+  if (!payload) return null;
+  const value = JSON.parse(await readSingleLinkText(payload, path, signal, { maxBytes: maxSavedBlob }));
+  if (value?.id !== id || value.revision !== revision) throw new Error('Invalid saved page');
+  if (legacy || !includeHtml) return value;
+  const document = await regularFile(path, htmlName(revision, blob), maxPageBytes);
+  if (document) {
+    const html = await readSingleLinkText(document, path, signal, { maxBytes: maxPageBytes, preserveBom: true });
+    return { ...value, file: document, html };
+  }
+  return null;
+}
+
 async function currentVersion(path, id, { includeHtml = false, legacy = false, signal } = {}) {
   if (!(await isManagedDirectory(path))) return null;
   // A newer atomic version can retire the file between readdir and readFile.
@@ -78,21 +98,8 @@ async function currentVersion(path, id, { includeHtml = false, legacy = false, s
     const [revision] = revisions(await readdir(path, { withFileTypes: true }));
     if (revision === undefined) return null;
     try {
-      const pointer = await regularFile(path, `${revision}.json`, 36);
-      if (!pointer) throw new Error('Invalid page revision');
-      const blob = await readFile(pointer, 'utf8');
-      if (blob === '-') return { id, revision, deleted: true };
-      if (!isPageId(blob)) throw new Error('Invalid page revision');
-      const payload = await regularFile(path, `${blob}.page`, maxSavedBlob);
-      if (!payload) continue;
-      const value = JSON.parse(await readSingleLinkText(payload, path, signal, { maxBytes: maxSavedBlob }));
-      if (value?.id !== id || value.revision !== revision) throw new Error('Invalid saved page');
-      if (legacy || !includeHtml) return value;
-      const document = await regularFile(path, htmlName(revision, blob), maxPageBytes);
-      if (document) {
-        const html = await readSingleLinkText(document, path, signal, { maxBytes: maxPageBytes, preserveBom: true });
-        return { ...value, file: document, html };
-      }
+      const page = await readRevision(path, id, revision, { includeHtml, legacy, signal });
+      if (page) return page;
     } catch (error) {
       if (error.code !== 'ENOENT') {
         const [latest] = revisions(await readdir(path, { withFileTypes: true }));
@@ -235,27 +242,45 @@ function migrationSourceChanged() {
   return pageError('MIGRATION_SOURCE_CHANGED', '原看板目录有变更，请重试迁移。');
 }
 
+async function verifySourceSnapshot(source, snapshot, signal) {
+  // Catch external file changes as well as guarding plugin writes with the storage lock.
+  let unchanged = 0;
+  for (const id of await managedBoardIds(source)) {
+    signal?.throwIfAborted();
+    const page = await savedBoard(source, id, signal);
+    if (!page || page.deleted) continue;
+    if (pageDigest(page) !== snapshot.get(id)) throw migrationSourceChanged();
+    unchanged += 1;
+  }
+  if (unchanged !== snapshot.size) throw migrationSourceChanged();
+}
+
+async function planMigration(source, target, signal) {
+  const plan = [];
+  const snapshot = new Map();
+  let skipped = 0;
+  for (const id of await managedBoardIds(source)) {
+    signal?.throwIfAborted();
+    const page = await savedBoard(source, id, signal);
+    if (!page || page.deleted) continue;
+    snapshot.set(id, pageDigest(page));
+    const path = boardPath(target, id);
+    if (source === target) {
+      skipped += 1;
+    } else if (await statIfPresent(path)) {
+      const existing = await savedBoard(target, id, signal);
+      if (!isDeepStrictEqual(existing, page)) throw migrationConflict(page);
+      skipped += 1;
+    } else {
+      plan.push(id);
+    }
+  }
+  return { plan, snapshot, skipped };
+}
+
 async function migrateBoards(source, target, signal) {
   try {
-    const plan = [];
-    const snapshot = new Map();
-    let skipped = 0;
-    for (const id of await managedBoardIds(source)) {
-      signal?.throwIfAborted();
-      const page = await savedBoard(source, id, signal);
-      if (!page || page.deleted) continue;
-      snapshot.set(id, pageDigest(page));
-      const path = boardPath(target, id);
-      if (source === target) {
-        skipped += 1;
-      } else if (await statIfPresent(path)) {
-        const existing = await savedBoard(target, id, signal);
-        if (!isDeepStrictEqual(existing, page)) throw migrationConflict(page);
-        skipped += 1;
-      } else {
-        plan.push(id);
-      }
-    }
+    const { plan, snapshot, skipped } = await planMigration(source, target, signal);
     for (const id of plan) {
       signal?.throwIfAborted();
       const page = await savedBoard(source, id, signal);
@@ -265,22 +290,19 @@ async function migrateBoards(source, target, signal) {
       await installPage(target, path, page, signal);
     }
     if (source !== target) {
-      // Catch external file changes as well as guarding plugin writes with the storage lock.
-      let unchanged = 0;
-      for (const id of await managedBoardIds(source)) {
-        signal?.throwIfAborted();
-        const page = await savedBoard(source, id, signal);
-        if (!page || page.deleted) continue;
-        if (pageDigest(page) !== snapshot.get(id)) throw migrationSourceChanged();
-        unchanged += 1;
-      }
-      if (unchanged !== snapshot.size) throw migrationSourceChanged();
+      await verifySourceSnapshot(source, snapshot, signal);
     }
     return { copied: plan.length, skipped, count: snapshot.size };
   } catch (error) {
     if (error instanceof FinanceError) throw error;
     throw pageError('MIGRATION_FAILED', '看板迁移未完成。请检查目录或重试。已经复制的相同看板会在重试时跳过。');
   }
+}
+
+async function requirePage(path, id, includeHtml, signal) {
+  const page = await currentVersion(path, id, { includeHtml, signal });
+  if (!page || page.deleted) throw notFound();
+  return page;
 }
 
 export function createPageStore({ profileDirectory, userHome = homedir(), validateBindings }) {
@@ -302,12 +324,6 @@ export function createPageStore({ profileDirectory, userHome = homedir(), valida
       if (migration) await migrateLegacy(migration, state, signal);
       return migrateBoards(state.directory, target, signal);
     });
-  }
-
-  async function requirePage(path, id, includeHtml, signal) {
-    const page = await currentVersion(path, id, { includeHtml, signal });
-    if (!page || page.deleted) throw notFound();
-    return page;
   }
 
   async function get(id, signal, expectedDirectory) {

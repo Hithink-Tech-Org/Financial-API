@@ -87,10 +87,10 @@ export function resolveCliPackage() {
     const directory = realpathSync(dirname(manifest));
     const metadata = JSON.parse(readFileSync(manifest, 'utf8'));
     const bin = metadata.bin?.['hithink-finance'];
-    if (metadata.name !== CLI_PACKAGE || typeof bin !== 'string' || !bin || isAbsolute(bin)) throw new Error();
+    if (metadata.name !== CLI_PACKAGE || typeof bin !== 'string' || !bin || isAbsolute(bin)) throw new Error('Invalid CLI package entry');
     const entry = realpathSync(resolve(directory, bin));
     const child = relative(directory, entry);
-    if (child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child) || !statSync(entry).isFile()) throw new Error();
+    if (child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child) || !statSync(entry).isFile()) throw new Error('CLI entry must be a file inside the package');
     return { entry, directory };
   } catch {
     throw new FinanceError('FINANCE_CLI_UNAVAILABLE', '找不到插件自带的金融数据 CLI。请重新安装插件。');

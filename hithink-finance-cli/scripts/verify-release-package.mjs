@@ -40,7 +40,12 @@ const files = new Set(packed.files.map((file) => file.path));
 for (const name of ['dist/cli/main.js', 'npm-shrinkwrap.json', 'skills/manifest.json', 'LICENSE'])
   assert(files.has(name), name);
 assert(
-  ![...files].some((name) => /(^|\/)(tests|src|sdd-docs|python)(\/|$)|\.env|\.map$/u.test(name)),
+  ![...files].some(
+    (name) =>
+      /(^|\/)(tests|src|sdd-docs|python)(\/|$)/u.test(name) ||
+      name.includes('.env') ||
+      name.endsWith('.map'),
+  ),
   'Unexpected development/private files in tarball.',
 );
 const tarball = path.join(destination, packed.filename);

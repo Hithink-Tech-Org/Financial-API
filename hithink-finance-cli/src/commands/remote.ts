@@ -171,6 +171,252 @@ function codeFileTokens(input: string | undefined): string | undefined {
     .join(',');
 }
 
+interface RemoteCommandOptions {
+  thscodes?: string;
+  codesFile?: string;
+  codesStdin?: boolean;
+  output?: string;
+  fileFormat: DataFileFormat;
+}
+
+interface RemoteGlobals {
+  profile?: string;
+  apiKey?: string;
+  apiKeyStdin?: boolean;
+  source?: DataSource;
+  db?: string;
+}
+
+interface RemoteResult {
+  source: 'local' | 'mixed' | 'remote';
+  data: unknown;
+  requestId?: string;
+}
+type RemoteQuery = (input: Record<string, unknown>) => ReturnType<typeof executeRemoteQuery>;
+
+async function availableHistory(
+  filename: string,
+  request: DailyHistoryRequest,
+  requested: DataSource,
+  signal: AbortSignal,
+): Promise<Awaited<ReturnType<typeof readLocalHistory>>> {
+  if (request.adjust !== 'none' && requested !== 'local') return undefined;
+  try {
+    const database = await openDatabase(filename, { readOnly: true });
+    try {
+      return await readLocalHistory(database.connection, request, signal);
+    } finally {
+      database.close();
+    }
+  } catch {
+    throwIfCancelled(signal);
+    return undefined;
+  }
+}
+
+async function completeHistory(
+  request: DailyHistoryRequest,
+  local: NonNullable<Awaited<ReturnType<typeof readLocalHistory>>>,
+  batchStock: boolean,
+  requested: DataSource,
+  input: Record<string, unknown>,
+  queryRemote: RemoteQuery,
+): Promise<RemoteResult | undefined> {
+  const data = completeLocalHistory(request, local, batchStock);
+  if (data) return { data, source: 'local' };
+  if (requested === 'auto' && batchStock)
+    return fillUnadjustedBatchHistory(request, local, (gap) =>
+      queryRemote({ ...input, ...gap, thscodes: gap.thscodes.join(',') }),
+    );
+  return undefined;
+}
+
+function localQueryKind(capability: RemoteCapabilityDescriptor) {
+  const [group, command] = capability.command;
+  if (group === 'financials') return 'financials';
+  if (group === 'index') return 'index';
+  if (group === 'special') return 'special';
+  if (command === 'calendar') return 'calendar';
+  return 'snapshot';
+}
+
+async function localHistoryResult(
+  capability: RemoteCapabilityDescriptor,
+  input: Record<string, unknown>,
+  requested: DataSource,
+  filename: string,
+  signal: AbortSignal,
+  queryRemote: RemoteQuery,
+): Promise<RemoteResult | undefined> {
+  if (requested === 'remote') return undefined;
+  const dailyStock = capability.id === 'market.history';
+  const batchStock = capability.id === 'market.history-batch';
+  if (!dailyStock && !(batchStock && input.interval === '1d')) {
+    if (requested === 'local')
+      chooseSource(
+        { kind: localQueryKind(capability), requested },
+        { exists: false, coversWindow: false },
+      );
+    return undefined;
+  }
+  const parsed = dailyStock ? stockHistoryInput.parse(input) : stockBatchHistoryInput.parse(input);
+  const request: DailyHistoryRequest = {
+    thscodes: 'thscode' in parsed ? [parsed.thscode] : parsed.thscodes.split(','),
+    startMs: parsed.startMs,
+    endMs: parsed.endMs,
+    adjust: stockAdjustment.parse(parsed.adjust),
+  };
+  const local = await availableHistory(filename, request, requested, signal);
+  let result: RemoteResult | undefined;
+  if (local)
+    result = await completeHistory(request, local, batchStock, requested, input, queryRemote);
+  if (!result && requested === 'local') throw missingLocalHistory();
+  return result;
+}
+
+function resultCount(data: unknown): number | undefined {
+  if (Array.isArray(data)) return data.length;
+  if (data !== null && typeof data === 'object' && 'item' in data && Array.isArray(data.item))
+    return data.item.length;
+  return undefined;
+}
+
+async function readCapabilityInput(
+  leaf: Command,
+  capability: RemoteCapabilityDescriptor,
+  context: CliContext,
+) {
+  const raw = leaf.opts<RemoteCommandOptions>();
+  if (leaf.getOptionValueSource('fileFormat') === 'cli' && raw.output === undefined)
+    throw new CliError({
+      code: 'CLI_BAD_ARGUMENT',
+      category: 'validation',
+      message: '--file-format requires --output.',
+      hint: 'Pass --output <path> or omit --file-format.',
+      retryable: false,
+      exitCode: 2,
+    });
+  const stdinGlobals = leaf.optsWithGlobals<{ apiKeyStdin?: boolean }>();
+  // 检查 stdin 用途冲突：--codes-stdin 和 --api-key-stdin 不能同时使用
+  if (raw.codesStdin === true && stdinGlobals.apiKeyStdin === true)
+    throw new CliError({
+      code: 'CLI_CONFLICTING_ARGUMENTS',
+      category: 'validation',
+      message: '--codes-stdin and --api-key-stdin cannot be used together.',
+      hint: 'Store the key with `auth login --api-key-stdin`, then pipe codes.',
+      retryable: false,
+      exitCode: 2,
+    });
+  // 检查代码输入方式冲突：文件输入和标准输入不能同时使用
+  if (raw.codesFile !== undefined && raw.codesStdin === true)
+    throw new CliError({
+      code: 'CLI_CONFLICTING_ARGUMENTS',
+      category: 'validation',
+      message: '--codes-file and --codes-stdin cannot be used together.',
+      hint: 'Choose one batch-code input method.',
+      retryable: false,
+      exitCode: 2,
+    });
+  // 读取文件中的代码
+  const fileCodes =
+    raw.codesFile === undefined
+      ? undefined
+      : await readFile(path.resolve(context.cwd ?? process.cwd(), raw.codesFile), 'utf8');
+  // 读取标准输入的代码
+  const stdinCodes =
+    raw.codesStdin === true
+      ? await readStdin(context.stdin ?? process.stdin, {
+          signal: context.signal,
+          maxBytes: 1024 * 1024,
+        })
+      : undefined;
+  const schemaInput: Record<string, unknown> = { ...raw };
+  delete schemaInput.codesFile;
+  delete schemaInput.codesStdin;
+  delete schemaInput.output;
+  delete schemaInput.fileFormat;
+  // 合并所有来源的股票代码并去重
+  const combinedCodes =
+    capability.id.endsWith('-batch') ||
+    [
+      'fund.nav-snapshot',
+      'fund.returns',
+      'fund.drawdowns',
+      'valuation.snapshot',
+      'special.anomaly-stock',
+      'special.auction-opportunities',
+    ].includes(capability.id)
+      ? rawCodes(raw.thscodes, codeFileTokens(fileCodes), codeFileTokens(stdinCodes))
+      : normalizedCodes(raw.thscodes, fileCodes, stdinCodes);
+  if (combinedCodes !== undefined) schemaInput.thscodes = combinedCodes;
+  const parsed = capability.inputSchema.safeParse(schemaInput);
+  if (!parsed.success) {
+    throw new CliError({
+      code: 'CLI_BAD_ARGUMENT',
+      category: 'validation',
+      message: parsed.error.issues.map((issue) => issue.message).join('; '),
+      hint: `Run \`hithink-finance ${capability.command.join(' ')} --help\` and correct the arguments.`,
+      retryable: false,
+      exitCode: 2,
+    });
+  }
+  return { raw, parsed };
+}
+
+async function explicitKey(
+  globals: RemoteGlobals,
+  context: CliContext,
+): Promise<string | undefined> {
+  if (globals.apiKeyStdin !== true) return globals.apiKey;
+  return (
+    await readStdin(context.stdin ?? process.stdin, {
+      signal: context.signal,
+      maxBytes: 16 * 1024,
+    })
+  ).trim();
+}
+
+async function renderRemoteResult(
+  capability: RemoteCapabilityDescriptor,
+  input: Record<string, unknown>,
+  raw: RemoteCommandOptions,
+  result: RemoteResult,
+  context: CliContext,
+): Promise<void> {
+  const dailyStock = capability.id === 'market.history';
+  const batchStock = capability.id === 'market.history-batch';
+  const count = resultCount(result.data);
+  const meta = {
+    source: result.source,
+    ...(dailyStock || batchStock ? { adjust: stockAdjustment.parse(input.adjust) } : {}),
+    requestId: result.requestId ?? context.requestId,
+    ...(count === undefined ? {} : { count }),
+  };
+  const envelope = successEnvelope(capability.id, result.data, meta);
+  if (raw.output !== undefined) {
+    const outputPath = await writeDataFile(
+      path.resolve(context.cwd ?? process.cwd(), raw.output),
+      envelope,
+      raw.fileFormat,
+      context.signal,
+    );
+    await renderResult(
+      successEnvelope(
+        capability.id,
+        {
+          path: outputPath,
+          format: raw.fileFormat,
+          count: count ?? dataRows(result.data).length,
+        },
+        meta,
+      ),
+      context,
+    );
+    return;
+  }
+  await renderResult(envelope, context);
+}
+
 /**
  * 注册一个远程能力命令组
  *
@@ -248,105 +494,10 @@ export function registerRemoteCapabilityGroup(
       leaf.option('--codes-stdin', localizeText(context.language, 'read thscodes from stdin'));
     }
     leaf.action(async () => {
-      const raw = leaf.opts<{
-        thscodes?: string;
-        codesFile?: string;
-        codesStdin?: boolean;
-        output?: string;
-        fileFormat: DataFileFormat;
-      }>();
-      if (leaf.getOptionValueSource('fileFormat') === 'cli' && raw.output === undefined)
-        throw new CliError({
-          code: 'CLI_BAD_ARGUMENT',
-          category: 'validation',
-          message: '--file-format requires --output.',
-          hint: 'Pass --output <path> or omit --file-format.',
-          retryable: false,
-          exitCode: 2,
-        });
-      const stdinGlobals = leaf.optsWithGlobals<{ apiKeyStdin?: boolean }>();
-      // 检查 stdin 用途冲突：--codes-stdin 和 --api-key-stdin 不能同时使用
-      if (raw.codesStdin === true && stdinGlobals.apiKeyStdin === true)
-        throw new CliError({
-          code: 'CLI_CONFLICTING_ARGUMENTS',
-          category: 'validation',
-          message: '--codes-stdin and --api-key-stdin cannot be used together.',
-          hint: 'Store the key with `auth login --api-key-stdin`, then pipe codes.',
-          retryable: false,
-          exitCode: 2,
-        });
-      // 检查代码输入方式冲突：文件输入和标准输入不能同时使用
-      if (raw.codesFile !== undefined && raw.codesStdin === true)
-        throw new CliError({
-          code: 'CLI_CONFLICTING_ARGUMENTS',
-          category: 'validation',
-          message: '--codes-file and --codes-stdin cannot be used together.',
-          hint: 'Choose one batch-code input method.',
-          retryable: false,
-          exitCode: 2,
-        });
-      // 读取文件中的代码
-      const fileCodes =
-        raw.codesFile === undefined
-          ? undefined
-          : await readFile(path.resolve(context.cwd ?? process.cwd(), raw.codesFile), 'utf8');
-      // 读取标准输入的代码
-      const stdinCodes =
-        raw.codesStdin === true
-          ? await readStdin(context.stdin ?? process.stdin, {
-              signal: context.signal,
-              maxBytes: 1024 * 1024,
-            })
-          : undefined;
-      const schemaInput: Record<string, unknown> = { ...raw };
-      delete schemaInput.codesFile;
-      delete schemaInput.codesStdin;
-      delete schemaInput.output;
-      delete schemaInput.fileFormat;
-      // 合并所有来源的股票代码并去重
-      const combinedCodes =
-        capability.id.endsWith('-batch') ||
-        [
-          'fund.nav-snapshot',
-          'fund.returns',
-          'fund.drawdowns',
-          'valuation.snapshot',
-          'special.anomaly-stock',
-          'special.auction-opportunities',
-        ].includes(capability.id)
-          ? rawCodes(raw.thscodes, codeFileTokens(fileCodes), codeFileTokens(stdinCodes))
-          : normalizedCodes(raw.thscodes, fileCodes, stdinCodes);
-      if (combinedCodes !== undefined) schemaInput.thscodes = combinedCodes;
-      const parsed = capability.inputSchema.safeParse(schemaInput);
-      if (!parsed.success) {
-        throw new CliError({
-          code: 'CLI_BAD_ARGUMENT',
-          category: 'validation',
-          message: parsed.error.issues.map((issue) => issue.message).join('; '),
-          hint: `Run \`hithink-finance ${capability.command.join(' ')} --help\` and correct the arguments.`,
-          retryable: false,
-          exitCode: 2,
-        });
-      }
-      const globals = leaf.optsWithGlobals<{
-        profile?: string;
-        apiKey?: string;
-        apiKeyStdin?: boolean;
-        source?: DataSource;
-        db?: string;
-      }>();
-      const explicitApiKey =
-        globals.apiKeyStdin === true
-          ? (
-              await readStdin(context.stdin ?? process.stdin, {
-                signal: context.signal,
-                maxBytes: 16 * 1024,
-              })
-            ).trim()
-          : globals.apiKey;
+      const { raw, parsed } = await readCapabilityInput(leaf, capability, context);
+      const globals = leaf.optsWithGlobals<RemoteGlobals>();
+      const explicitApiKey = await explicitKey(globals, context);
       const requested = globals.source ?? 'auto';
-      const dailyStock = capability.id === 'market.history';
-      const batchStock = capability.id === 'market.history-batch';
 
       let remoteClient: FuyaoClient | undefined;
       async function queryRemote(input: Record<string, unknown>) {
@@ -361,104 +512,19 @@ export function registerRemoteCapabilityGroup(
         return executeRemoteQuery(capability, input, remoteClient);
       }
 
-      let historyResult:
-        { source: 'local' | 'mixed'; data: unknown; requestId?: string } | undefined;
-      if (requested !== 'remote' && (dailyStock || (batchStock && parsed.data.interval === '1d'))) {
-        const input = dailyStock
-          ? stockHistoryInput.parse(parsed.data)
-          : stockBatchHistoryInput.parse(parsed.data);
-        const request: DailyHistoryRequest = {
-          thscodes: 'thscode' in input ? [input.thscode] : input.thscodes.split(','),
-          startMs: input.startMs,
-          endMs: input.endMs,
-          adjust: stockAdjustment.parse(input.adjust),
-        };
-        let local: Awaited<ReturnType<typeof readLocalHistory>>;
-        if (request.adjust === 'none' || requested === 'local') {
-          try {
-            const database = await openDatabase(globals.db ?? dependencies.defaultDbPath, {
-              readOnly: true,
-            });
-            try {
-              local = await readLocalHistory(database.connection, request, context.signal);
-            } finally {
-              database.close();
-            }
-          } catch {
-            throwIfCancelled(context.signal);
-          }
-        }
-        if (local) {
-          const data = completeLocalHistory(request, local, batchStock);
-          if (data) historyResult = { data, source: 'local' };
-          else if (requested === 'auto' && batchStock)
-            historyResult = await fillUnadjustedBatchHistory(request, local, (gap) =>
-              queryRemote({ ...parsed.data, ...gap, thscodes: gap.thscodes.join(',') }),
-            );
-        }
-        if (!historyResult && requested === 'local') throw missingLocalHistory();
-      } else if (requested === 'local') {
-        // 非 market.history 命令显式指定了 --source=local
-        // 根据命令组推断 query kind 并进行本地健康检查
-        chooseSource(
-          {
-            kind:
-              capability.command[0] === 'financials'
-                ? 'financials'
-                : capability.command[0] === 'index'
-                  ? 'index'
-                  : capability.command[0] === 'special'
-                    ? 'special'
-                    : capability.command[1] === 'calendar'
-                      ? 'calendar'
-                      : 'snapshot',
-            requested,
-          },
-          { exists: false, coversWindow: false },
-        );
-      }
-
+      const historyResult = await localHistoryResult(
+        capability,
+        parsed.data,
+        requested,
+        globals.db ?? dependencies.defaultDbPath,
+        context.signal,
+        queryRemote,
+      );
       const result = historyResult ?? {
         ...(await queryRemote(parsed.data)),
         source: 'remote' as const,
       };
-      const count = Array.isArray(result.data)
-        ? result.data.length
-        : result.data !== null &&
-            typeof result.data === 'object' &&
-            'item' in result.data &&
-            Array.isArray(result.data.item)
-          ? result.data.item.length
-          : undefined;
-      const meta = {
-        source: result.source,
-        ...(dailyStock || batchStock ? { adjust: stockAdjustment.parse(parsed.data.adjust) } : {}),
-        requestId: result.requestId ?? context.requestId,
-        ...(count === undefined ? {} : { count }),
-      };
-      const envelope = successEnvelope(capability.id, result.data, meta);
-      if (raw.output !== undefined) {
-        const outputPath = await writeDataFile(
-          path.resolve(context.cwd ?? process.cwd(), raw.output),
-          envelope,
-          raw.fileFormat,
-          context.signal,
-        );
-        await renderResult(
-          successEnvelope(
-            capability.id,
-            {
-              path: outputPath,
-              format: raw.fileFormat,
-              count: count ?? dataRows(result.data).length,
-            },
-            meta,
-          ),
-          context,
-        );
-        return;
-      }
-      await renderResult(envelope, context);
+      await renderRemoteResult(capability, parsed.data, raw, result, context);
     });
   }
 }

@@ -17,9 +17,11 @@ export function mountFinanceShell(ctx, entry) {
   const node = process.execPath;
   const electron = Boolean(process.versions.electron);
   // The native DSH sandbox owns each command; the CLI runs in its foreground process.
+  const windowsElectron = electron ? '@set "ELECTRON_RUN_AS_NODE=1"\r\n' : '';
+  const posixElectron = electron ? ' ELECTRON_RUN_AS_NODE=1' : '';
   const command = windows
-    ? `@setlocal DisableDelayedExpansion\r\n@set "HITHINK_FINANCE_NO_WORKER=1"\r\n@set "HITHINK_FINANCE_NO_UPDATE_CHECK=1"\r\n${electron ? '@set "ELECTRON_RUN_AS_NODE=1"\r\n' : ''}@"%${NODE_KEY}%" "%${ENTRY_KEY}%" %*\r\n`
-    : `#!/bin/sh\nexport HITHINK_FINANCE_NO_WORKER=1 HITHINK_FINANCE_NO_UPDATE_CHECK=1${electron ? ' ELECTRON_RUN_AS_NODE=1' : ''}\nexec ${shellQuote(node)} ${shellQuote(entry)} "$@"\n`;
+    ? `@setlocal DisableDelayedExpansion\r\n@set "HITHINK_FINANCE_NO_WORKER=1"\r\n@set "HITHINK_FINANCE_NO_UPDATE_CHECK=1"\r\n${windowsElectron}@"%${NODE_KEY}%" "%${ENTRY_KEY}%" %*\r\n`
+    : `#!/bin/sh\nexport HITHINK_FINANCE_NO_WORKER=1 HITHINK_FINANCE_NO_UPDATE_CHECK=1${posixElectron}\nexec ${shellQuote(node)} ${shellQuote(entry)} "$@"\n`;
   try {
     writeFileSync(launcher, command, { flag: 'wx', mode: 0o700 });
   } catch (error) {

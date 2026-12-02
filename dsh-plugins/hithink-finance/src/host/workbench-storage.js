@@ -37,6 +37,11 @@ async function directoryPath(directory, create) {
   }
 }
 
+async function checkLocation({ config, directory, custom }) {
+  if (await directoryPath(directory, !custom) !== directory) throw unavailable();
+  return { config, directory };
+}
+
 export function createStorageSettings(userHome) {
   async function configuration() {
     if (!absoluteDirectory(userHome)) throw unavailable();
@@ -99,11 +104,6 @@ export function createStorageSettings(userHome) {
       }
       return { directory, defaultDirectory, previousDirectory, ...counts };
     });
-  }
-
-  async function checkLocation({ config, directory, custom }) {
-    if (await directoryPath(directory, !custom) !== directory) throw unavailable();
-    return { config, directory };
   }
 
   async function location(expectedDirectory) {

@@ -1,6 +1,18 @@
 import { expect, test } from 'vitest';
 import { renderTable } from '../../src/output/table.js';
 
+test.each([
+  [-123, '-123\n'],
+  [-1234.56789, '-1,234.56789\n'],
+  [100000000000000000000, '100,000,000,000,000,000,000\n'],
+  [1e21, '1e+21\n'],
+  [Number.NaN, 'NaN\n'],
+  [Number.POSITIVE_INFINITY, 'Infinity\n'],
+  [Number.NEGATIVE_INFINITY, '-Infinity\n'],
+])('preserves numeric rendering for %s', (value, expected) => {
+  expect(renderTable(value)).toBe(expected);
+});
+
 test('aligns Chinese, combining marks and emoji by terminal cells', () => {
   const text = renderTable(
     [

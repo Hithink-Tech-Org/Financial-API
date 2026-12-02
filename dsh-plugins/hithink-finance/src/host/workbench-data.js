@@ -224,18 +224,24 @@ function localHistoryPayload(rows) {
   return { timestamp: item.at(-1)?.date_ms ?? null, item };
 }
 
+async function workbenchRequest(cli, command, source, argv, signal) {
+  let args = command === 'db.query' ? ['--db', await requireLocalDatabase(cli, signal), ...argv] : argv;
+  if (source !== 'remote' && ['market.history', 'market.history-batch'].includes(command) &&
+      (await schema(cli, command, signal)).coverage !== 'trading-calendar') {
+    if (source === 'local')
+      throw new FinanceError('FINANCE_WORKBENCH_CLI_UPGRADE', '当前 CLI 版本无法验证本地日线覆盖。请更新金融数据插件。');
+    source = 'remote';
+    args = ['--source', source, ...argv.slice(2)];
+  }
+  return { args, source };
+}
+
 export async function runWorkbenchQuery(cli, command, { source, argv }, signal, maxCaptureBytes = 512 * 1024) {
   const localPanel = command === 'db.query';
   try {
-    let args = localPanel ? ['--db', await requireLocalDatabase(cli, signal), ...argv] : argv;
-    if (source !== 'remote' && ['market.history', 'market.history-batch'].includes(command) &&
-        (await schema(cli, command, signal)).coverage !== 'trading-calendar') {
-      if (source === 'local')
-        throw new FinanceError('FINANCE_WORKBENCH_CLI_UPGRADE', '当前 CLI 版本无法验证本地日线覆盖。请更新金融数据插件。');
-      source = 'remote';
-      args = ['--source', source, ...argv.slice(2)];
-    }
-    const envelope = checkedEnvelope(await cli.run(args, {
+    const request = await workbenchRequest(cli, command, source, argv, signal);
+    source = request.source;
+    const envelope = checkedEnvelope(await cli.run(request.args, {
       signal, timeoutMs: 25_000, maxCaptureBytes,
     }), command);
     const actual = envelope.meta?.source ?? (localPanel ? 'local' : undefined);

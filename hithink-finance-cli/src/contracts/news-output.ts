@@ -4,13 +4,13 @@ const text = z.string();
 const optionalText = text.nullable().optional();
 const integer = z.number().int();
 const optionalInteger = integer.nullable().optional();
-const summaryItem = z.object({ title: text, content: text }).passthrough();
+const summaryItem = z.object({ title: text, content: text }).loose();
 const finding = z
   .object({
     title: text,
-    blocks: z.array(z.object({ sub_title: text, content_html: text }).passthrough()),
+    blocks: z.array(z.object({ sub_title: text, content_html: text }).loose()),
   })
-  .passthrough();
+  .loose();
 
 export const newsArticleOutput = z
   .object({
@@ -23,7 +23,7 @@ export const newsArticleOutput = z
     publish_time_ms: integer,
     is_kuaixun: z.boolean().nullable(),
   })
-  .passthrough();
+  .loose();
 
 export const newsFlashOutput = z
   .object({
@@ -35,16 +35,16 @@ export const newsFlashOutput = z
           title: text,
           encoded_url: text,
           summary: optionalText,
-          tags: z.array(z.object({ id: integer, name: text }).passthrough()),
+          tags: z.array(z.object({ id: integer, name: text }).loose()),
           type: integer,
           create_time_ms: integer,
           update_time_ms: integer,
           pic_url: optionalText,
         })
-        .passthrough(),
+        .loose(),
     ),
   })
-  .passthrough();
+  .loose();
 
 export const newsNoticeOutput = z
   .object({
@@ -54,7 +54,7 @@ export const newsNoticeOutput = z
     report_period: optionalText,
     summary: z
       .object({ notice_type: text, items: z.array(summaryItem) })
-      .passthrough()
+      .loose()
       .nullable()
       .optional(),
     monthly_report_interpretation: z
@@ -64,11 +64,11 @@ export const newsNoticeOutput = z
         findings: z.array(finding),
         summary_html: text,
       })
-      .passthrough()
+      .loose()
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .loose();
 
 export const newsTopicOutput = z
   .object({
@@ -88,12 +88,12 @@ export const newsTopicOutput = z
           source_created_at: optionalText,
           source_updated_at: optionalText,
         })
-        .passthrough(),
+        .loose(),
     ),
     next_cursor: text.nullable(),
     has_more: z.boolean(),
   })
-  .passthrough();
+  .loose();
 
 export const newsAnomalyOutput = z
   .object({
@@ -113,11 +113,11 @@ export const newsAnomalyOutput = z
           first_publish_time: optionalInteger,
           tag_code_update_time: optionalInteger,
         })
-        .passthrough(),
+        .loose(),
     ),
     was_truncated: z.boolean(),
   })
-  .passthrough();
+  .loose();
 
 export const newsTimelineOutput = z
   .object({
@@ -134,9 +134,9 @@ export const newsTimelineOutput = z
           jump_url: text,
           pic_url: optionalText,
         })
-        .passthrough(),
+        .loose(),
     ),
     has_more: z.boolean(),
     offset: text,
   })
-  .passthrough();
+  .loose();

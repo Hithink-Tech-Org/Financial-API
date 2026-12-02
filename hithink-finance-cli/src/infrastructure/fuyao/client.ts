@@ -165,6 +165,58 @@ function httpError(status: number, requestId?: string): CliError {
   );
 }
 
+type FuyaoEnvelope = ReturnType<typeof fuyaoEnvelopeSchema.parse>;
+
+async function responseEnvelope(response: Response): Promise<FuyaoEnvelope> {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    if (!response.ok) throw httpError(response.status);
+    throw cliError({
+      code: 'UPSTREAM_INVALID_RESPONSE',
+      category: 'upstream',
+      message: 'The Fuyao service returned invalid JSON.',
+      hint: 'Retry later and report the failure if it persists.',
+      retryable: false,
+      exitCode: 4,
+    });
+  }
+  const parsed = fuyaoEnvelopeSchema.safeParse(body);
+  if (!parsed.success) {
+    if (!response.ok) throw httpError(response.status);
+    throw cliError({
+      code: 'UPSTREAM_INVALID_RESPONSE',
+      category: 'upstream',
+      message: 'The Fuyao response envelope does not match the supported contract.',
+      hint: 'Upgrade the CLI or report a possible upstream contract change.',
+      retryable: false,
+      exitCode: 4,
+    });
+  }
+  if (!response.ok) throw httpError(response.status, parsed.data.request_id);
+  return parsed.data;
+}
+
+function successfulResponse<T>(request: FuyaoRequest<T>, envelope: FuyaoEnvelope): FuyaoSuccess<T> {
+  const parsed = request.schema.safeParse(envelope.data);
+  if (!parsed.success)
+    throw cliError(
+      {
+        code: 'UPSTREAM_INVALID_DATA',
+        category: 'upstream',
+        message: 'Fuyao data does not match the command response schema.',
+        hint: 'Upgrade the CLI or report a possible upstream contract change.',
+        retryable: false,
+        exitCode: 4,
+      },
+      envelope.request_id,
+    );
+  const result: FuyaoSuccess<T> = { data: parsed.data };
+  if (envelope.request_id !== undefined) result.requestId = envelope.request_id;
+  return result;
+}
+
 /**
  * Fuyao API 客户端
  *
@@ -215,6 +267,56 @@ export class FuyaoClient {
     }
   }
 
+  private async readAttempt(
+    response: Response,
+    canRetry: boolean,
+  ): Promise<FuyaoEnvelope | undefined> {
+    try {
+      return await responseEnvelope(response);
+    } catch (error) {
+      if (canRetry && RETRYABLE_HTTP_STATUS_CODES.has(response.status)) return undefined;
+      throw error;
+    }
+  }
+
+  private async fetchAttempt(
+    url: URL,
+    refreshBudget: { used: boolean },
+    canRetry: boolean,
+  ): Promise<Response | undefined> {
+    try {
+      // 发送 GET 请求，带 API Key 认证头和超时控制
+      return await authenticatedFetch(
+        url,
+        {
+          method: 'GET',
+          headers: {
+            'X-THS-Skill-Id': 'Hithink-Finance-CLI',
+            accept: 'application/json',
+          },
+          signal: this.requestSignal(),
+        },
+        this.options.auth,
+        this.fetchImplementation,
+        refreshBudget,
+      );
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      if (this.options.signal?.aborted === true) throw cancelledError();
+      // 网络错误（连接失败、超时等）
+      if (canRetry) return undefined;
+      // 所有重试耗尽：抛出网络失败错误
+      throw cliError({
+        code: 'UPSTREAM_NETWORK_FAILURE',
+        category: 'upstream',
+        message: 'The Fuyao service could not be reached before the timeout.',
+        hint: 'Check network connectivity and retry the command.',
+        retryable: true,
+        exitCode: 4,
+      });
+    }
+  }
+
   /**
    * 发送 Fuyao API 请求并获取已验证的响应数据
    *
@@ -256,119 +358,27 @@ export class FuyaoClient {
 
     // 重试循环
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      let response: Response;
-      try {
-        // 发送 GET 请求，带 API Key 认证头和超时控制
-        response = await authenticatedFetch(
-          url,
-          {
-            method: 'GET',
-            headers: {
-              'X-THS-Skill-Id': 'Hithink-Finance-CLI',
-              accept: 'application/json',
-            },
-            signal: this.requestSignal(),
-          },
-          this.options.auth,
-          this.fetchImplementation,
-          refreshBudget,
-        );
-      } catch (error) {
-        if (error instanceof CliError) throw error;
-        if (this.options.signal?.aborted === true) throw cancelledError();
-        // 网络错误（连接失败、超时等）
-        if (attempt < maxAttempts - 1) {
-          // 还有重试次数：指数退避后重试
-          await this.waitBeforeRetry(undefined, attempt);
-          continue;
-        }
-        // 所有重试耗尽：抛出网络失败错误
-        throw cliError({
-          code: 'UPSTREAM_NETWORK_FAILURE',
-          category: 'upstream',
-          message: 'The Fuyao service could not be reached before the timeout.',
-          hint: 'Check network connectivity and retry the command.',
-          retryable: true,
-          exitCode: 4,
-        });
+      const canRetry = attempt < maxAttempts - 1;
+      const response = await this.fetchAttempt(url, refreshBudget, canRetry);
+      if (!response) {
+        await this.waitBeforeRetry(undefined, attempt);
+        continue;
       }
 
-      // 尝试解析 JSON 响应体
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch {
-        if (RETRYABLE_HTTP_STATUS_CODES.has(response.status) && attempt < maxAttempts - 1) {
-          await this.waitBeforeRetry(response, attempt);
-          continue;
-        }
-        if (!response.ok) throw httpError(response.status);
-        throw cliError({
-          code: 'UPSTREAM_INVALID_RESPONSE',
-          category: 'upstream',
-          message: 'The Fuyao service returned invalid JSON.',
-          hint: 'Retry later and report the failure if it persists.',
-          retryable: false,
-          exitCode: 4,
-        });
-      }
-
-      // 校验 Fuyao 标准信封格式（code / message / request_id / data）
-      const parsedEnvelope = fuyaoEnvelopeSchema.safeParse(body);
-      if (!parsedEnvelope.success) {
-        if (RETRYABLE_HTTP_STATUS_CODES.has(response.status) && attempt < maxAttempts - 1) {
-          await this.waitBeforeRetry(response, attempt);
-          continue;
-        }
-        if (!response.ok) throw httpError(response.status);
-        throw cliError({
-          code: 'UPSTREAM_INVALID_RESPONSE',
-          category: 'upstream',
-          message: 'The Fuyao response envelope does not match the supported contract.',
-          hint: 'Upgrade the CLI or report a possible upstream contract change.',
-          retryable: false,
-          exitCode: 4,
-        });
-      }
-
-      const envelope = parsedEnvelope.data;
-
-      // HTTP transport status takes precedence over a syntactically valid business envelope.
-      if (!response.ok) {
-        if (RETRYABLE_HTTP_STATUS_CODES.has(response.status) && attempt < maxAttempts - 1) {
-          await this.waitBeforeRetry(response, attempt);
-          continue;
-        }
-        throw httpError(response.status, envelope.request_id);
+      const envelope = await this.readAttempt(response, canRetry);
+      if (!envelope) {
+        await this.waitBeforeRetry(response, attempt);
+        continue;
       }
 
       // code === 0 表示业务成功
-      if (envelope.code === 0) {
-        // 使用 Zod schema 校验业务数据
-        const parsedData = request.schema.safeParse(envelope.data);
-        if (!parsedData.success) {
-          throw cliError(
-            {
-              code: 'UPSTREAM_INVALID_DATA',
-              category: 'upstream',
-              message: 'Fuyao data does not match the command response schema.',
-              hint: 'Upgrade the CLI or report a possible upstream contract change.',
-              retryable: false,
-              exitCode: 4,
-            },
-            envelope.request_id,
-          );
-        }
-        const result: FuyaoSuccess<T> = { data: parsedData.data };
-        if (envelope.request_id !== undefined) result.requestId = envelope.request_id;
-        return result;
-      }
+      if (envelope.code === 0) return successfulResponse(request, envelope);
 
       // code !== 0: 业务错误处理
       const error = businessError(envelope.code, envelope.message, envelope.request_id);
 
       // 可重试的业务错误且还有重试次数
-      if (RETRYABLE_BUSINESS_CODES.has(envelope.code) && attempt < maxAttempts - 1) {
+      if (canRetry && RETRYABLE_BUSINESS_CODES.has(envelope.code)) {
         // 优先使用有上限的服务器端 Retry-After，否则使用客户端指数退避
         await this.waitBeforeRetry(response, attempt);
         continue;

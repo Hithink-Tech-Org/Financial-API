@@ -107,11 +107,9 @@ export class GlobalAuthProvider {
         true,
       );
     }
-    const selected = accounts.includes('profile:default')
-      ? 'profile:default'
-      : accounts.length === 1
-        ? accounts[0]
-        : undefined;
+    let selected: string | undefined;
+    if (accounts.includes('profile:default')) selected = 'profile:default';
+    else if (accounts.length === 1) selected = accounts[0];
     if (!selected && accounts.length > 1)
       throw authError(
         'AUTH_MIGRATION_REQUIRED',
@@ -210,16 +208,16 @@ export class GlobalAuthProvider {
       credentials: Object.fromEntries(
         (['oauth', 'api-key'] as const).map((m) => {
           const c = state?.credentials[m];
+          let credentialState = 'missing';
+          if (c) {
+            credentialState = 'available';
+            if (c.known_state === 'invalid') credentialState = 'invalid';
+            else if (m === 'oauth' && !this.oauthUsable(c)) credentialState = 'login_required';
+          }
           return [
             m,
             {
-              state: !c
-                ? 'missing'
-                : c.known_state === 'invalid'
-                  ? 'invalid'
-                  : m === 'oauth' && !this.oauthUsable(c)
-                    ? 'login_required'
-                    : 'available',
+              state: credentialState,
               ...(c?.last_verified_at === undefined
                 ? {}
                 : { last_verified_at: c.last_verified_at }),
@@ -408,9 +406,8 @@ export class GlobalAuthProvider {
     const snapshot = await this.store.read();
     const current = snapshot?.credentials.oauth;
     if (
-      !snapshot ||
-      !current ||
-      current.session_id !== sessionId ||
+      !snapshot?.credentials.oauth ||
+      current?.session_id !== sessionId ||
       current.known_state !== 'available'
     )
       throw authError('AUTH_LOGIN_REQUIRED', 'This OAuth session has ended.');
@@ -424,7 +421,7 @@ export class GlobalAuthProvider {
     const operation = randomUUID();
     await this.store.transaction(async (state) => {
       const c = state.credentials.oauth;
-      if (!c || c.session_id !== sessionId || c.known_state !== 'available')
+      if (c?.session_id !== sessionId || c.known_state !== 'available')
         throw authError('AUTH_LOGIN_REQUIRED', 'This OAuth session has ended.');
       secret = await this.store.open(state, 'oauth');
       if ((c.expires_at ?? 0) > Date.now() && secret?.access_token !== rejected) {

@@ -1,3 +1,4 @@
+import { cellText } from './cell-text.js';
 import { stripVTControlCharacters } from 'node:util';
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -55,14 +56,16 @@ function cell(value: unknown): string {
   if (value === undefined) return '—';
   if (typeof value === 'number') {
     const text = String(value);
-    if (text.includes('e')) return text;
+    if (text.includes('e') || !Number.isFinite(value)) return text;
     const [integer, fraction] = text.split('.');
-    return (
-      (integer ?? '').replace(/\B(?=(\d{3})+(?!\d))/gu, ',') +
-      (fraction === undefined ? '' : `.${fraction}`)
-    );
+    const sign = integer?.startsWith('-') ? '-' : '';
+    const digits = sign ? integer!.slice(1) : (integer ?? '');
+    const groups: string[] = [];
+    for (let end = digits.length; end > 0; end -= 3)
+      groups.unshift(digits.slice(Math.max(0, end - 3), end));
+    return sign + groups.join(',') + (fraction === undefined ? '' : `.${fraction}`);
   }
-  return clean(value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value));
+  return clean(cellText(value));
 }
 
 function rowsToTable(
@@ -108,6 +111,45 @@ function rowsToTable(
   );
 }
 
+function renderRecords(records: Array<Record<string, unknown>>, columns: number): string {
+  const keys = [...new Set(records.flatMap((record) => Object.keys(record)))];
+  if (keys.length === 0) return '(empty)\n';
+  return rowsToTable(
+    keys.map(clean),
+    records.map((record) => keys.map((key) => cell(record[key]))),
+    columns,
+    keys.map(
+      (key) =>
+        records.some((record) => typeof record[key] === 'number') &&
+        records.every(
+          (record) =>
+            record[key] === null || record[key] === undefined || typeof record[key] === 'number',
+        ),
+    ),
+  );
+}
+
+function renderObject(value: object, columns: number, maxRows: number): string {
+  const entries = Object.entries(value);
+  if (entries.length === 0) return '(empty)\n';
+  const simple = entries.filter(([, entry]) => entry === null || typeof entry !== 'object');
+  const nested = entries.filter(([, entry]) => entry !== null && typeof entry === 'object');
+  const blocks = simple.length
+    ? [
+        rowsToTable(
+          ['key', 'value'],
+          simple.map(([key, entry]) => [clean(key), cell(entry)]),
+          columns,
+        ),
+      ]
+    : [];
+  for (const [key, entry] of nested) {
+    const label = wrap(clean(key) + ':', columns).join('\n');
+    blocks.push(`${label}\n${renderTable(entry, columns, maxRows)}`);
+  }
+  return blocks.join('\n');
+}
+
 /** Compact terminal tables; wide records wrap without dropping data. */
 export function renderTable(value: unknown, terminalColumns = 80, maxRows = 0): string {
   const columns = Number.isFinite(terminalColumns) ? Math.max(4, Math.floor(terminalColumns)) : 80;
@@ -123,51 +165,14 @@ export function renderTable(value: unknown, terminalColumns = 80, maxRows = 0): 
     if (value.length === 0) return '(empty)\n';
     if (
       value.every((entry) => entry !== null && typeof entry === 'object' && !Array.isArray(entry))
-    ) {
-      const records = value as Array<Record<string, unknown>>;
-      const keys = [...new Set(records.flatMap((record) => Object.keys(record)))];
-      if (keys.length === 0) return '(empty)\n';
-      return rowsToTable(
-        keys.map(clean),
-        records.map((record) => keys.map((key) => cell(record[key]))),
-        columns,
-        keys.map(
-          (key) =>
-            records.some((record) => typeof record[key] === 'number') &&
-            records.every(
-              (record) =>
-                record[key] === null ||
-                record[key] === undefined ||
-                typeof record[key] === 'number',
-            ),
-        ),
-      );
-    }
+    )
+      return renderRecords(value as Array<Record<string, unknown>>, columns);
     return rowsToTable(
       ['value'],
       value.map((entry) => [cell(entry)]),
       columns,
     );
   }
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value);
-    if (entries.length === 0) return '(empty)\n';
-    const simple = entries.filter(([, entry]) => entry === null || typeof entry !== 'object');
-    const nested = entries.filter(([, entry]) => entry !== null && typeof entry === 'object');
-    const blocks = simple.length
-      ? [
-          rowsToTable(
-            ['key', 'value'],
-            simple.map(([key, entry]) => [clean(key), cell(entry)]),
-            columns,
-          ),
-        ]
-      : [];
-    for (const [key, entry] of nested)
-      blocks.push(
-        `${wrap(`${clean(key)}:`, columns).join('\n')}\n${renderTable(entry, columns, maxRows)}`,
-      );
-    return blocks.join('\n');
-  }
+  if (value !== null && typeof value === 'object') return renderObject(value, columns, maxRows);
   return wrap(cell(value), columns).join('\n') + '\n';
 }

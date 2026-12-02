@@ -19,6 +19,7 @@ jobs:
       run:
         working-directory: dsh-plugins/hithink-finance
     env:
+      HITHINK_FINANCE_RELEASE_TOOL_DIR: /usr/bin
       RELEASE_TAG: ${{ github.ref_name }}
       PACKAGE_NAME: '@hithink-tech/dsh-finance'
       RELEASE_VALIDATOR: ../../hithink-finance-cli/scripts/validate-release.mjs

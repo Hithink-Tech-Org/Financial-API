@@ -21,6 +21,7 @@ jobs:
       run:
         working-directory: hithink-finance-cli
     env:
+      HITHINK_FINANCE_RELEASE_TOOL_DIR: /usr/bin
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4

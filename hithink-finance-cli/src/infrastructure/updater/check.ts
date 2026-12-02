@@ -214,8 +214,7 @@ export async function maybeEmitCachedUpdateNotice(options: UpdateNoticeOptions):
     }
 
     if (
-      cached === undefined ||
-      cached.latestVersion === undefined ||
+      cached?.latestVersion === undefined ||
       updatePromptDecision(cached, options.currentVersion, now, disabled) !== 'prompt'
     )
       return;

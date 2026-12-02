@@ -41,6 +41,44 @@ import { updateCacheDecision } from '../../infrastructure/updater/cache.js';
 import type { PlatformPaths } from '../../infrastructure/filesystem/platform-paths.js';
 import path from 'node:path';
 
+async function updateVersion(
+  npm: string,
+  metadata: PackageMetadata,
+  options: { repair?: boolean; targetVersion?: string },
+  signal: CliContext['signal'],
+): Promise<string> {
+  let version: string;
+  if (options.repair === true) version = metadata.version;
+  else if (options.targetVersion !== undefined) version = options.targetVersion;
+  else {
+    try {
+      version = await resolveLatestPackageVersion(npm, metadata.name, signal);
+    } catch (error) {
+      throw new CliError({
+        code: 'UPDATE_CHECK_FAILED',
+        category: 'upstream',
+        message: 'Unable to determine the latest CLI version from npm.',
+        hint: 'Check npm registry connectivity or use --target-version <version>.',
+        retryable: true,
+        exitCode: 4,
+        ...(error instanceof Error && error.stack !== undefined ? { debugStack: error.stack } : {}),
+      });
+    }
+  }
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version)) {
+    throw new CliError({
+      code: 'CLI_BAD_ARGUMENT',
+      category: 'validation',
+      message: 'Update version must be a valid SemVer value.',
+      hint: 'Use a version such as 1.2.3 or 1.2.3-next.1.',
+      retryable: false,
+      exitCode: 2,
+    });
+  }
+
+  return version;
+}
+
 /**
  * 注册 update 更新命令
  *
@@ -133,36 +171,7 @@ export function registerUpdateCommand(
       (process.platform === 'win32' ? 'npm.cmd' : 'npm');
 
     // ========== 步骤 2：确定并校验目标版本 ==========
-    let version: string;
-    if (options.repair === true) version = metadata.version;
-    else if (options.targetVersion !== undefined) version = options.targetVersion;
-    else {
-      try {
-        version = await resolveLatestPackageVersion(npm, metadata.name, context.signal);
-      } catch (error) {
-        throw new CliError({
-          code: 'UPDATE_CHECK_FAILED',
-          category: 'upstream',
-          message: 'Unable to determine the latest CLI version from npm.',
-          hint: 'Check npm registry connectivity or use --target-version <version>.',
-          retryable: true,
-          exitCode: 4,
-          ...(error instanceof Error && error.stack !== undefined
-            ? { debugStack: error.stack }
-            : {}),
-        });
-      }
-    }
-    if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version)) {
-      throw new CliError({
-        code: 'CLI_BAD_ARGUMENT',
-        category: 'validation',
-        message: 'Update version must be a valid SemVer value.',
-        hint: 'Use a version such as 1.2.3 or 1.2.3-next.1.',
-        retryable: false,
-        exitCode: 2,
-      });
-    }
+    const version = await updateVersion(npm, metadata, options, context.signal);
 
     // ========== 步骤 3：npm 安装 ==========
     const code = await installGlobalPackage(npm, metadata.name, version, context.signal);

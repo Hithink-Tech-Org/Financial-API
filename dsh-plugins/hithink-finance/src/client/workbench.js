@@ -117,6 +117,21 @@ function CreateCase({ item, createCase, creating, disabled }) {
     onClick: () => createCase(item.id, prompt) }, creating === item.id ? '正在打开对话…' : '我也要做一个');
 }
 
+function TemplateMatches({ matches, navigate, createCase, creating, setFilters }) {
+  if (!matches.length) return h('div', { className: 'hf-wb-empty' }, '没有匹配的案例。',
+    h(Button, { onClick: () => setFilters({ category: '', keyword: '' }) }, '清除筛选'));
+  return h('div', { className: 'hf-wb-gallery' },
+    matches.map((item) => h('article', { key: item.id, className: 'hf-wb-template' },
+      h('button', { type: 'button', className: 'hf-wb-card-button', onClick: () => navigate({ view: 'template', id: item.id }) },
+        h(TemplateArt, { item }),
+        h('span', { className: 'hf-wb-card-text' },
+          h('span', { className: 'hf-wb-card-category' }, item.category,
+            h('span', { className: 'hf-wb-data-label' }, caseLabels[item.dataMode])),
+          h('strong', { title: item.title }, item.title),
+          h('span', { className: 'hf-wb-card-description' }, item.description ?? item.summary))),
+      h('div', { className: 'hf-wb-card-actions' }, h(CreateCase, { item, createCase, creating })))));
+}
+
 function TemplateList({ workbench, navigate, createCase, creating, createError, filters, setFilters }) {
   const state = useLoad(workbench.templateList, null);
   const { category, keyword } = filters;
@@ -138,24 +153,22 @@ function TemplateList({ workbench, navigate, createCase, creating, createError, 
             }, name || '全部场景'))),
           h(SearchField, { label: '搜索案例', value: keyword, onChange: (value) => setFilters({ ...filters, keyword: value }) })),
         h('p', { className: 'hf-wb-count', role: 'status' }, `${matches.length} 个案例`),
-        matches.length ? h('div', { className: 'hf-wb-gallery' },
-          matches.map((item) => h('article', { key: item.id, className: 'hf-wb-template' },
-            h('button', { type: 'button', className: 'hf-wb-card-button', onClick: () => navigate({ view: 'template', id: item.id }) },
-              h(TemplateArt, { item }),
-              h('span', { className: 'hf-wb-card-text' },
-                h('span', { className: 'hf-wb-card-category' }, item.category,
-                  h('span', { className: 'hf-wb-data-label' }, caseLabels[item.dataMode])),
-                h('strong', { title: item.title }, item.title),
-                h('span', { className: 'hf-wb-card-description' }, item.description ?? item.summary))),
-            h('div', { className: 'hf-wb-card-actions' }, h(CreateCase, { item, createCase, creating }))))) :
-          h('div', { className: 'hf-wb-empty' }, '没有匹配的案例。',
-            h(Button, { onClick: () => setFilters({ category: '', keyword: '' }) }, '清除筛选')),
+        h(TemplateMatches, { matches, navigate, createCase, creating, setFilters }),
       ));
 }
 
 function formatDate(value) {
   if (!value || Number.isNaN(new Date(value).getTime())) return '';
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+function pageQueryState(results) {
+  const failures = results.filter(([, result]) => !result?.ok);
+  const success = results.find(([, result]) => result?.ok)?.[1];
+  let label = '页面未声明数据查询。';
+  if (failures.length) label = failures[0][1]?.error?.message ?? '有数据未能刷新。';
+  else if (success) label = `已更新 · ${formatDate(success.meta?.fetchedAt ?? Date.now())}`;
+  return { label, failed: Boolean(failures.length) };
 }
 
 function QuickStart({ navigate, createCase, creating, empty }) {
@@ -186,6 +199,26 @@ function ReferenceFeedback({ action }) {
       h('p', null, `已在对话中引用「${action.title}」。可以补充修改要求。`));
 }
 
+function PageMatches({ matches, empty, navigate, setKeyword, referenceBoard, referenceAction, setConfirm }) {
+  if (!matches.length) return h('div', { className: 'hf-wb-empty hf-wb-empty-pages' },
+    h('strong', null, empty ? '还没有保存的看板' : '没有匹配的看板'),
+    empty ? h(Button, { onClick: () => navigate(gallery) }, '浏览案例')
+      : h(Button, { onClick: () => setKeyword('') }, '清除搜索'));
+  return h('ul', { className: 'hf-wb-pages' }, matches.map((item) =>
+    h('li', { key: item.id },
+      h('button', { type: 'button', className: 'hf-wb-page-link',
+        onClick: () => navigate({ view: 'page', id: item.id, directory: item.directory }) },
+        h('span', { className: 'hf-wb-page-glyph' }, h(Icon, { name: 'pages' })),
+        h('span', { className: 'hf-wb-page-info' },
+          h('strong', { title: item.title }, item.title), h('span', null, item.queries?.length ? '动态看板' : '静态看板',
+            item.updatedAt && ` · 更新于 ${formatDate(item.updatedAt)}`))),
+      h('div', { className: 'hf-wb-actions' },
+        h(ReferenceButton, { item, referenceBoard, referenceAction }),
+        h(Button, { onClick: () => navigate({ view: 'edit', id: item.id, directory: item.directory }),
+          'aria-label': `编辑 ${item.title}` }, '编辑'),
+        h(Button, { danger: true, onClick: () => setConfirm(item), 'aria-label': `删除 ${item.title}` }, '删除')))));
+}
+
 function MyPages({
   workbench, navigate, isVisible, createCase, creating, createError, keyword, setKeyword, libraryRevision, onBoardChange,
   referenceBoard, referenceAction,
@@ -207,23 +240,7 @@ function MyPages({
       h(SearchField, { label: '搜索我的看板', value: keyword, onChange: setKeyword }),
       h(Button, { icon: 'refresh', onClick: state.retry, disabled: state.loading }, '刷新列表')),
     (state.loading && !state.data) || state.error ? h(LoadState, { state, label: '正在读取看板…', preview: 'list' })
-      : matches.length ? h('ul', { className: 'hf-wb-pages' }, matches.map((item) =>
-        h('li', { key: item.id },
-          h('button', { type: 'button', className: 'hf-wb-page-link',
-            onClick: () => navigate({ view: 'page', id: item.id, directory: item.directory }) },
-            h('span', { className: 'hf-wb-page-glyph' }, h(Icon, { name: 'pages' })),
-            h('span', { className: 'hf-wb-page-info' },
-              h('strong', { title: item.title }, item.title), h('span', null, item.queries?.length ? '动态看板' : '静态看板',
-                item.updatedAt && ` · 更新于 ${formatDate(item.updatedAt)}`))),
-          h('div', { className: 'hf-wb-actions' },
-            h(ReferenceButton, { item, referenceBoard, referenceAction }),
-            h(Button, { onClick: () => navigate({ view: 'edit', id: item.id, directory: item.directory }),
-              'aria-label': `编辑 ${item.title}` }, '编辑'),
-            h(Button, { danger: true, onClick: () => setConfirm(item), 'aria-label': `删除 ${item.title}` }, '删除')))))
-        : h('div', { className: 'hf-wb-empty hf-wb-empty-pages' },
-          h('strong', null, empty ? '还没有保存的看板' : '没有匹配的看板'),
-          empty ? h(Button, { onClick: () => navigate(gallery) }, '浏览案例')
-            : h(Button, { onClick: () => setKeyword('') }, '清除搜索')),
+      : h(PageMatches, { matches, empty, navigate, setKeyword, referenceBoard, referenceAction, setConfirm }),
     confirm && h(DeletePage, { workbench, item: confirm, dismiss: () => setConfirm(null),
       onDelete: () => { setConfirm(null); onBoardChange(); } }));
 }
@@ -260,6 +277,18 @@ function PageFrame({ page, workbench, isVisible }) {
       if (!port.current) setState({ label: '未找到数据绑定。请检查 HTML 中的 data-hf-query。', failed: true });
     }, 2500);
     const declared = new Map(queries.map(({ name, inputs }) => [name, new Set(inputs ?? [])]));
+    async function queryRequest([name, params]) {
+      const inputNames = declared.get(name);
+      if (!inputNames) return [name, { ok: false, error: { message: `未声明数据查询「${name}」。` } }];
+      const allowed = Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => inputNames.has(key)));
+      try {
+        return [name, await workbench.query({
+          pageId: page.id, revision: page.revision, expectedDirectory: page.directory, name, params: allowed,
+        })];
+      } catch {
+        return [name, { ok: false, error: { message: noConnection } }];
+      }
+    }
     const receive = (event) => {
       if (port.current || !acceptsFramePort(event, frame.current?.contentWindow, token)) return;
       clearTimeout(loading);
@@ -283,28 +312,11 @@ function PageFrame({ page, workbench, isVisible }) {
           const batchSize = 3;
           for (let offset = 0; offset < requests.length; offset += batchSize) {
             if (!current()) return;
-            const batch = await Promise.all(requests.slice(offset, offset + batchSize).map(async ([name, params]) => {
-              const inputNames = declared.get(name);
-              if (!inputNames) return [name, { ok: false, error: { message: `未声明数据查询「${name}」。` } }];
-              const allowed = Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => inputNames.has(key)));
-              try {
-                return [name, await workbench.query({
-                  pageId: page.id, revision: page.revision, expectedDirectory: page.directory, name, params: allowed,
-                })];
-              } catch {
-                return [name, { ok: false, error: { message: noConnection } }];
-              }
-            }));
+            const batch = await Promise.all(requests.slice(offset, offset + batchSize).map(queryRequest));
             results.push(...batch);
           }
           if (!current()) return;
-          const failures = results.filter(([, result]) => !result?.ok);
-          const success = results.find(([, result]) => result?.ok)?.[1];
-          setState({
-            label: failures.length ? failures[0][1]?.error?.message ?? '有数据未能刷新。'
-              : success ? `已更新 · ${formatDate(success.meta?.fetchedAt ?? Date.now())}` : '页面未声明数据查询。',
-            failed: Boolean(failures.length),
-          });
+          setState(pageQueryState(results));
           connection.postMessage({ type: 'results', results: Object.fromEntries(results) });
         }).catch(() => {
           if (current()) setState({ label: noConnection, failed: true });
@@ -324,15 +336,15 @@ function PageFrame({ page, workbench, isVisible }) {
   useEffect(() => {
     if (isVisible && port.current && !requestedOnce.current) refresh();
   }, [isVisible]);
+  let previewDescription = '当前为静态预览。可选择在隔离环境中运行 HTML 内联脚本。';
+  if (dynamic) previewDescription = '金融数据页使用声明式绑定运行。自定义脚本已暂停。';
+  else if (interactive) previewDescription = '内联脚本已开启。此预览未连接金融数据服务。';
   return h('div', { className: 'hf-wb-run' },
     (dynamic || scriptsRemoved > 0) && h('div', { className: 'hf-wb-runbar' },
       h('div', null,
         dynamic && h('p', { role: state.failed ? 'alert' : 'status', className: state.failed ? 'hf-wb-error' : 'hf-wb-quiet' },
           state.label || '正在连接页面…'),
-        scriptsRemoved > 0 && h('p', { className: 'hf-wb-quiet' }, dynamic
-          ? '金融数据页使用声明式绑定运行。自定义脚本已暂停。'
-            : interactive ? '内联脚本已开启。此预览未连接金融数据服务。'
-            : '当前为静态预览。可选择在隔离环境中运行 HTML 内联脚本。')),
+        scriptsRemoved > 0 && h('p', { className: 'hf-wb-quiet' }, previewDescription)),
       dynamic && h(Button, { icon: 'refresh', disabled: state.busy || !port.current, onClick: refresh }, '刷新数据'),
       supportsInteractive && h(Button, { 'aria-pressed': interactive, onClick: turnOnInteractive }, interactive ? '返回静态预览' : '运行内联脚本')),
     h('iframe', {
@@ -369,6 +381,11 @@ function TemplateDetail({ workbench, id, navigate, isVisible, createCase, creati
       setAction({ error: noConnection });
     }
   }
+  let preview = h('p', { className: 'hf-wb-empty', role: 'status' }, '静态样例暂不可用。');
+  if (item.dataMode === 'live') preview = h(OfficialLiveBoard, { item, workbench, isVisible,
+    onOpenAccount: () => navigate({ view: 'settings' }), onOpenBoard: (boardId) => navigate({ view: 'template', id: boardId }) });
+  else if (sample) preview = h('iframe', { title: `${item.title}静态样例`, className: 'hf-wb-frame', sandbox: 'allow-scripts',
+    referrerPolicy: 'no-referrer', srcDoc: sample });
   return h('div', { className: 'hf-wb-detail' },
     h('div', { className: 'hf-wb-detail-head' },
       h('button', { type: 'button', className: 'hf-wb-back', onClick: () => navigate(gallery) }, h(Icon, { name: 'back' }), galleryTitle),
@@ -384,11 +401,7 @@ function TemplateDetail({ workbench, id, navigate, isVisible, createCase, creati
       prompt && h('details', { className: 'hf-wb-prompt' },
         h('summary', null, '创作提示词'), h('pre', null, prompt)),
       (action.error || createError) && h('p', { role: 'alert', className: 'hf-wb-error' }, action.error ?? createError)),
-    item.dataMode === 'live' ? h(OfficialLiveBoard, { item, workbench, isVisible,
-      onOpenAccount: () => navigate({ view: 'settings' }), onOpenBoard: (boardId) => navigate({ view: 'template', id: boardId }) })
-      : sample ? h('iframe', { title: `${item.title}静态样例`, className: 'hf-wb-frame', sandbox: 'allow-scripts',
-        referrerPolicy: 'no-referrer', srcDoc: sample })
-        : h('p', { className: 'hf-wb-empty', role: 'status' }, '静态样例暂不可用。'));
+    preview);
 }
 
 function DeletePage({ workbench, item, onDelete, dismiss }) {
@@ -426,6 +439,10 @@ function SavedPage({ workbench, id, directory, navigate, isVisible, libraryRevis
   const [confirm, setConfirm] = useState(null);
   const item = view.data;
   const sample = useMemo(() => item?.trustedSample === true ? buildOfficialSample(item.sampleHtml ?? item.html) : null, [item]);
+  let preview = h(LoadState, { state: view, label: '正在打开看板…' });
+  if (sample) preview = h('iframe', { title: item.title, className: 'hf-wb-frame', sandbox: 'allow-scripts',
+    referrerPolicy: 'no-referrer', srcDoc: sample });
+  else if (item) preview = h(PageFrame, { key: item.file ?? item.revision, page: item, workbench, isVisible });
   return h('div', { className: 'hf-wb-detail' },
     h('header', { className: 'hf-wb-detail-head' },
       h('button', { type: 'button', className: 'hf-wb-back', onClick: () => navigate(pages) }, h(Icon, { name: 'back' }), '我的看板'),
@@ -436,10 +453,7 @@ function SavedPage({ workbench, id, directory, navigate, isVisible, libraryRevis
           h(Button, { onClick: () => navigate({ view: 'edit', id, directory: item.directory }) }, '编辑看板'),
           h(Button, { onClick: () => setConfirm(item), danger: true }, '删除'))),
       h(ReferenceFeedback, { action: referenceAction })),
-    sample ? h('iframe', { title: item.title, className: 'hf-wb-frame', sandbox: 'allow-scripts',
-      referrerPolicy: 'no-referrer', srcDoc: sample })
-      : item ? h(PageFrame, { key: item.file ?? item.revision, page: item, workbench, isVisible })
-        : h(LoadState, { state: view, label: '正在打开看板…' }),
+    preview,
     confirm && h(DeletePage, { workbench, item: confirm, onDelete: () => { onBoardChange(); navigate(pages); },
       dismiss: () => setConfirm(null) }));
 }

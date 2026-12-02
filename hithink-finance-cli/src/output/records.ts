@@ -1,3 +1,4 @@
+import { cellText } from './cell-text.js';
 import { externalize, renderJson, snakeCase } from './json.js';
 
 /** Rows from one returned result; no pagination or recursive flattening. */
@@ -10,7 +11,7 @@ export function dataRows(value: unknown): unknown[] {
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const text = typeof value === 'object' ? JSON.stringify(externalize(value)) : String(value);
+  const text = cellText(value, externalize);
   return /[",\n\r]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

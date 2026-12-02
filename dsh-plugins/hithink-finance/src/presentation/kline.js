@@ -7,7 +7,12 @@ export function validCandle({ values: [open, close, low, high] }) {
 }
 
 export function pricePrecision(bars) {
-  const precision = (value) => value.toFixed(12).replace(/0+$/, '').split('.')[1]?.length ?? 0;
+  const precision = (value) => {
+    const fraction = value.toFixed(12).split('.')[1] ?? '';
+    let digits = fraction.length;
+    while (digits && fraction[digits - 1] === '0') digits -= 1;
+    return digits;
+  };
   return Math.max(2, ...bars.flatMap(({ values }) => values.filter(Number.isFinite).map(precision)));
 }
 

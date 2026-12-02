@@ -121,6 +121,28 @@ export function apply(ctx) {
     };
     const tabOptions = (route) => route && { params: { financeRoute: route } };
 
+    function tabsFor(session, active) {
+      const tabs = right.openTabs?.getSnapshot();
+      if (tabs) return tabs.filter((tab) => tab.sessionId === session);
+      return active ? [{ tabId: active.id, kind: active.kind }] : [];
+    }
+
+    function revealDockTab(session, currentTab, route) {
+      if (!currentTab) {
+        right.openTab(tabId, tabOptions(route));
+        return;
+      }
+      if (route) dockRoute = { session, tab: currentTab.tabId, route };
+      if (!right.isExpanded()) right.toggleExpanded();
+      right.focus(currentTab.tabId);
+    }
+
+    function closeRedundantTabs(tabs, currentTab) {
+      for (const tab of tabs) {
+        if (legacyRoutes.has(tab.kind) || (tab.kind === tabId && tab !== currentTab)) right.close(tab.tabId);
+      }
+    }
+
     // A sidebar row selects its matching main slot. Relay it before that slot paints.
     function WorkbenchLauncher() {
       useLayoutEffect(() => { openRight(); }, []);
@@ -142,25 +164,16 @@ export function apply(ctx) {
         if (!session) return;
         const active = right.active();
         const legacyRoute = legacyRoutes.get(active?.kind);
-        const tabs = right.openTabs?.getSnapshot().filter((tab) => tab.sessionId === session)
-          ?? (active ? [{ tabId: active.id, kind: active.kind }] : []);
+        const tabs = tabsFor(session, active);
         const currentTab = tabs.find((tab) => tab.kind === tabId && tab.tabId === active?.id)
           ?? tabs.find((tab) => tab.kind === tabId);
         const next = activePanel == null && intent === pending ? intent : null;
         const restoreOpen = Boolean(legacyRoute && right.isExpanded());
         if (next || restoreOpen) {
           const route = next?.route ?? legacyRoute;
-          if (currentTab) {
-            if (route) dockRoute = { session, tab: currentTab.tabId, route };
-            if (!right.isExpanded()) right.toggleExpanded();
-            right.focus(currentTab.tabId);
-          } else {
-            right.openTab(tabId, tabOptions(route));
-          }
+          revealDockTab(session, currentTab, route);
         }
-        for (const tab of tabs) {
-          if (legacyRoutes.has(tab.kind) || (tab.kind === tabId && tab !== currentTab)) right.close(tab.tabId);
-        }
+        closeRedundantTabs(tabs, currentTab);
         if (intent && intent === pending) pending = null;
         if (intent || restoreOpen) notify();
       }, [intent, panel, session]);

@@ -21,6 +21,20 @@ export function shanghaiTime(value) {
   return timestamp(value) === null ? null : timeFormat.format(value);
 }
 
+function parseDateText(text) {
+  const day = text.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return null;
+  if (text.length === 10) return { instant: Date.parse(`${day}T00:00:00+08:00`), dateOnly: true };
+  if (!/^[T ]/i.test(text.slice(10))) return null;
+  const time = text.slice(11);
+  const zone = /(?:Z|[+-]\d{2}:?\d{2})$/i.exec(time);
+  const clock = zone ? time.slice(0, zone.index) : time;
+  if (!/^\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(clock) || Number(clock.slice(0, 2)) > 23) return null;
+  return { instant: Date.parse(`${day}T${clock}${zone?.[0] ?? '+08:00'}`), dateOnly: false };
+}
+
 export function dateCoordinate(value, format) {
   if (typeof value !== 'string' && !Number.isFinite(value)) return null;
   const text = typeof value === 'string' ? value.trim() : String(value);
@@ -30,14 +44,10 @@ export function dateCoordinate(value, format) {
   if (Number.isFinite(value) || (typeof value === 'string' && /^-?\d{13}$/.test(text))) {
     instant = timestamp(Number(value));
   } else if (typeof value === 'string') {
-    const match = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value.trim());
-    if (!match) return null;
-    const [, day, clock, zone] = match;
-    const midnight = new Date(`${day}T00:00:00Z`);
-    if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return null;
-    if (clock && Number(clock.slice(0, 2)) > 23) return null;
-    dateOnly ||= !clock;
-    instant = Date.parse(`${day}T${clock ?? '00:00:00'}${zone ?? '+08:00'}`);
+    const parsed = parseDateText(value.trim());
+    if (!parsed) return null;
+    dateOnly ||= parsed.dateOnly;
+    instant = parsed.instant;
   }
   if (!Number.isFinite(instant)) return null;
   const date = dateOnly ? shanghaiDay(instant) : shanghaiTime(instant);
@@ -115,7 +125,7 @@ function history(data, value) {
     }
     return { group, prices };
   });
-  const observedDates = [...observed].sort();
+  const observedDates = [...observed].sort((left, right) => left.localeCompare(right));
   const calendar = isCalendar(tradingDates, observedDates);
   const dates = calendar ? tradingDates : observedDates.slice(-dateLimit);
   return {

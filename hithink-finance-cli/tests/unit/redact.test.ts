@@ -1,7 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { redactValue } from '../../src/infrastructure/credentials/redact.js';
+import { redactText, redactValue } from '../../src/infrastructure/credentials/redact.js';
 
 describe('secret redaction', () => {
+  test.each([
+    ['Authorization: Bearer fixture-token', 'Authorization:[REDACTED]'],
+    ['authorization = bearer fixture-token==', 'authorization=[REDACTED]'],
+    ['token=apikey=fixture-token', 'token=[REDACTED]'],
+    ['apikey=ACCESS_TOKEN = token=nested', 'apikey=[REDACTED] = token=[REDACTED]'],
+    ['x-token=fixture-token; cookie=fixture-cookie', 'x-token=[REDACTED]; cookie=[REDACTED]'],
+    ['Bearer fixture-token._~+/==', 'Bearer [REDACTED]'],
+  ])('redacts complete credential boundaries in %s', (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactText(input)).toBe(expected);
+  });
+
   test('redacts secret keys recursively without mutating the input', () => {
     const input = {
       headers: { authorization: 'Bearer top-secret' },

@@ -55,12 +55,18 @@ export function numberValue(value) {
   return Number.isFinite(value) ? value : null;
 }
 
+function inferredFormat(field) {
+  if (field.endsWith('_pct')) return 'percent';
+  if (field.endsWith('_time_ms')) return 'datetime';
+  if (field.endsWith('_date_ms')) return 'date';
+  return 'auto';
+}
+
 export function displayField(field, view) {
   const supplied = view.fields.find(({ key }) => key === field);
   const [label, defaultFormat] = Object.hasOwn(fieldDefaults, field) ? fieldDefaults[field] : [];
   let unit = supplied?.unit;
-  const format = supplied?.format && supplied.format !== 'auto' ? supplied.format : defaultFormat
-    ?? (field.endsWith('_pct') ? 'percent' : field.endsWith('_time_ms') ? 'datetime' : field.endsWith('_date_ms') ? 'date' : 'auto');
+  const format = supplied?.format && supplied.format !== 'auto' ? supplied.format : defaultFormat ?? inferredFormat(field);
   if (!unit && format === 'currency') {
     const currencies = new Set(view.rows.map((row) => row.currency).filter((value) => typeof value === 'string' && value));
     if (currencies.size === 1 && view.rows.every((row) => row.currency)) [unit] = currencies;
@@ -80,8 +86,9 @@ export function formatValue(value, field = {}, abbreviated = false) {
   if (field.format === 'percent' || field.format === 'ratio') {
     return `${percent.format(field.format === 'ratio' ? amount * 100 : amount)}%`;
   }
-  const formatter = abbreviated ? compact : field.format === 'integer' ? integer : numeric;
-  return `${formatter.format(amount)}${field.unit ? ` ${field.unit}` : ''}`;
+  const standard = field.format === 'integer' ? integer : numeric;
+  const formatted = (abbreviated ? compact : standard).format(amount);
+  return field.unit ? `${formatted} ${field.unit}` : formatted;
 }
 
 export function cardContext(view) {
@@ -104,41 +111,51 @@ export function validRenderView(view) {
     && (view.template !== 'custom' || typeof view.custom?.source === 'string');
 }
 
+function candleData(view, x, xField, first) {
+  const keys = ['open', 'close', 'low', 'high'].map((key) => first([`${key}_price`, key]));
+  if (keys.some((key) => !key)) return null;
+  const groupBy = view.series?.[0]?.groupBy ?? first(['thscode', 'symbol']);
+  const volumeKey = first(['volume', 'trade_volume']);
+  const groups = new Map();
+  for (const row of view.rows) {
+    const point = klineTime(row[x], xField.format);
+    if (!point) return { reason: ambiguous.date };
+    const group = groupBy ? groupName(row[groupBy]) : '';
+    if (group === null) return { reason: ambiguous.identity };
+    if (!groups.has(group)) groups.set(group, new Map());
+    const bars = groups.get(group);
+    if (bars.has(point.time)) return { reason: ambiguous.duplicate };
+    const volume = numberValue(row[volumeKey]);
+    const values = keys.map((key) => numberValue(row[key]));
+    bars.set(point.time, { ...point, values, volume });
+  }
+  const sorted = new Map([...groups].map(([group, bars]) => {
+    const points = [...bars.values()];
+    points.sort((left, right) => left.time - right.time);
+    return [group, points];
+  }));
+  if (![...sorted.values()].some((bars) => bars.some(validCandle))) return null;
+  return { groups: sorted, fields: keys.map((key) => displayField(key, view)), volume: volumeKey && displayField(volumeKey, view) };
+}
+
+function defaultSeries(template, has, first) {
+  if (template === 'ranking') return [first(scores)];
+  if (template === 'financial') return financial.filter(key => has(key)).slice(0, 3);
+  return [first(['close_price', 'close', 'last_price', 'net_value', 'nav', 'price', 'value'])];
+}
+
 export function chartData(view) {
   const has = (key) => view.rows.some((row) => Object.hasOwn(row, key));
   const first = (keys) => keys.find(has);
-  const x = view.x ?? first(view.template === 'ranking' ? category : view.template === 'financial' ? periods : dates)
+  let candidates = dates;
+  if (view.template === 'ranking') candidates = category;
+  if (view.template === 'financial') candidates = periods;
+  const x = view.x ?? first(candidates)
     ?? (view.template === 'financial' ? first(category) : undefined);
   if (!x) return null;
   const xField = displayField(x, view);
-  if (view.template === 'kline') {
-    const keys = ['open', 'close', 'low', 'high'].map((key) => first([`${key}_price`, key]));
-    if (keys.some((key) => !key)) return null;
-    const groupBy = view.series?.[0]?.groupBy ?? first(['thscode', 'symbol']);
-    const volumeKey = first(['volume', 'trade_volume']);
-    const groups = new Map();
-    for (const row of view.rows) {
-      const point = klineTime(row[x], xField.format);
-      if (!point) return { reason: ambiguous.date };
-      const group = groupBy ? groupName(row[groupBy]) : '';
-      if (group === null) return { reason: ambiguous.identity };
-      if (!groups.has(group)) groups.set(group, new Map());
-      const bars = groups.get(group);
-      if (bars.has(point.time)) return { reason: ambiguous.duplicate };
-      const volume = numberValue(row[volumeKey]);
-      const values = keys.map((key) => numberValue(row[key]));
-      bars.set(point.time, { ...point, values, volume });
-    }
-    const sorted = new Map([...groups].map(([group, bars]) => {
-      const points = [...bars.values()];
-      points.sort((left, right) => left.time - right.time);
-      return [group, points];
-    }));
-    if (![...sorted.values()].some((bars) => bars.some(validCandle))) return null;
-    return { groups: sorted, fields: keys.map((key) => displayField(key, view)), volume: volumeKey && displayField(volumeKey, view) };
-  }
-  const fallback = view.template === 'ranking' ? [first(scores)] : view.template === 'financial'
-    ? financial.filter(has).slice(0, 3) : [first(['close_price', 'close', 'last_price', 'net_value', 'nav', 'price', 'value'])];
+  if (view.template === 'kline') return candleData(view, x, xField, first);
+  const fallback = defaultSeries(view.template, has, first);
   const defaultGroup = view.template === 'line' ? first(['thscode', 'symbol']) : undefined;
   const series = (view.series?.length ? view.series : fallback.filter(Boolean).map((key) => ({ key })))
     .map((entry) => ({ ...entry, groupBy: entry.groupBy ?? defaultGroup }));
@@ -148,17 +165,52 @@ export function chartData(view) {
     const field = displayField(key, view);
     return field.format === 'currency' && !field.unit;
   })) return null;
+  return seriesPlot(view, series, x, xField);
+}
+
+function groupPoints(rows, key, groupBy) {
+  const groups = new Map();
+  for (const { row, key: coordinate, label: axisLabel } of rows) {
+    const group = groupName(row[groupBy]);
+    if (group === null) return { reason: ambiguous.identity };
+    if (axisLabel === '—') return { reason: ambiguous.date };
+    if (!groups.has(group)) groups.set(group, { labels: new Set(), points: new Map() });
+    const assigned = groups.get(group);
+    if (assigned.labels.has(axisLabel) || assigned.points.has(coordinate)) return { reason: ambiguous.duplicate };
+    assigned.labels.add(axisLabel);
+    assigned.points.set(coordinate, row[key]);
+  }
+  return { groups };
+}
+
+function axisRows(view, x, xField) {
   const dateAxis = ['date', 'datetime'].includes(xField.format);
   const rows = view.rows.filter((row) => row[x] != null && row[x] !== '').map((row) => {
     if (!dateAxis) return { row, key: row[x], label: formatValue(row[x], xField) };
     const point = dateCoordinate(row[x], xField.format);
     return { row, key: point?.time, label: point?.date };
   });
-  if (dateAxis && rows.some(({ key }) => key === undefined)) return { reason: ambiguous.date };
+  if (dateAxis && rows.some(({ key }) => key === undefined)) return null;
   if (view.template !== 'ranking') {
     if (dateAxis) rows.sort((left, right) => left.key - right.key);
     else if (periods.includes(x)) rows.sort((left, right) => left.label.localeCompare(right.label, 'en', { numeric: true }));
   }
+  return rows;
+}
+
+function appendGroupPlots(plots, groups, seriesCount, axis, field, name) {
+  for (const [group, { points }] of groups) {
+    plots.push({
+      name: seriesCount === 1 ? group : `${group} · ${name}`,
+      field,
+      values: axis.map(([coordinate]) => numberValue(points.get(coordinate))),
+    });
+  }
+}
+
+function seriesPlot(view, series, x, xField) {
+  const rows = axisRows(view, x, xField);
+  if (!rows) return { reason: ambiguous.date };
   // Category charts preserve input rows. Grouped series align by the same date or category.
   const grouped = series.some(({ groupBy }) => groupBy);
   if (grouped && rows.length < view.rows.length) return { reason: ambiguous.date };
@@ -173,24 +225,9 @@ export function chartData(view) {
       plots.push({ name, field, values: rows.map(({ row }) => numberValue(row[key])) });
       continue;
     }
-    const groups = new Map();
-    for (const { row, key: coordinate, label: axisLabel } of rows) {
-      const group = groupName(row[groupBy]);
-      if (group === null) return { reason: ambiguous.identity };
-      if (axisLabel === '—') return { reason: ambiguous.date };
-      if (!groups.has(group)) groups.set(group, { labels: new Set(), points: new Map() });
-      const assigned = groups.get(group);
-      if (assigned.labels.has(axisLabel) || assigned.points.has(coordinate)) return { reason: ambiguous.duplicate };
-      assigned.labels.add(axisLabel);
-      assigned.points.set(coordinate, row[key]);
-    }
-    for (const [group, { points }] of groups) {
-      plots.push({
-        name: series.length === 1 ? group : `${group} · ${name}`,
-        field,
-        values: axis.map(([coordinate]) => numberValue(points.get(coordinate))),
-      });
-    }
+    const groupedValues = groupPoints(rows, key, groupBy);
+    if (groupedValues.reason) return groupedValues;
+    appendGroupPlots(plots, groupedValues.groups, series.length, axis, field, name);
   }
   return plots.some(({ values }) => values.some((value) => value != null)) ? { labels, plots } : null;
 }

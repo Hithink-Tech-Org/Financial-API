@@ -91,18 +91,11 @@ export interface FuyaoSyncOptions {
   signal?: AbortSignal;
 }
 
-/**
- * 执行单次 SQL 标量查询，返回第一个单元格的字符串值。
- * 用于读取 _meta 表中的版本信息。
- *
- * @param connection - DuckDB 连接
- * @param sql        - 标量查询 SQL
- * @returns 结果字符串或 null
- */
-async function scalar(connection: DuckDBConnection, sql: string): Promise<string | null> {
-  const reader = await connection.runAndReadAll(sql);
+/** 读取 DuckDB 转换为 VARCHAR 的最近日线日期，空表返回 null。 */
+async function latestLocalDate(connection: DuckDBConnection): Promise<string | null> {
+  const reader = await connection.runAndReadAll('SELECT max(date)::VARCHAR FROM raw_kline_daily');
   const value = reader.getRowsJson()[0]?.[0];
-  return value === null || value === undefined ? null : String(value);
+  return typeof value === 'string' ? value : null;
 }
 
 /**
@@ -132,7 +125,7 @@ export async function syncDataFromFuyao(
   // 步骤 1：确保数据库 schema 是最新版本
   await applyMigrations(connection);
   // 步骤 2：查询本地最新数据日期
-  const maxDate = await scalar(connection, 'SELECT max(date)::VARCHAR FROM raw_kline_daily');
+  const maxDate = await latestLocalDate(connection);
   // 计算滞后天数
   const now = options.now ?? new Date();
   const lagDays =
