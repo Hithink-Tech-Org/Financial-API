@@ -67,7 +67,7 @@
 | 资讯事件 | 资讯详情、快讯、公告解读、专题、异动解读和个股分时新闻 | [资讯事件](docs/api/news/README.md) |
 | 批量导出与本地研究 | 全市场全量或增量日 K、公司行动等数据文件，以及本地 DuckDB 查询与导出 | [Market Dumps](docs/api/market-dumps.md) · [marketdb](python/toolkit/marketdb/README.md) |
 
-分钟 K、tick、Level-2、港股和美股行情、宏观数据、新闻公告和研报原文、基金申赎交易超出公开接入范围。资金流向、高频动向和专业期货期权等端内专用能力可在[同花顺AI客户端](#同花顺ai客户端)使用。实际权限、频率和时间范围以账号授权和接口文档为准。
+分钟 K、tick、Level-2、港股和美股行情、宏观数据、新闻公告和研报原文、基金申赎交易超出本数据服务公开接入范围（场外基金持仓查询与申赎交易可搭配同组织的 [ThsFund-Skill](https://github.com/Hithink-Tech-Org/ThsFund-Skill) 使用）。资金流向、高频动向和专业期货期权等端内专用能力可在[同花顺AI客户端](#同花顺ai客户端)使用。实际权限、频率和时间范围以账号授权和接口文档为准。
 
 查询前先确认标的代码。全市场、长时间范围和大量分页结果请导出为文件。触发限流时降低并发并退避重试。结果摘要注明数据时间，历史行情注明复权口径，财务数据注明报告期。
 
@@ -80,6 +80,7 @@
 | 把金融数据接入应用或服务 | [REST API](#rest-api) |
 | 在 Python、Notebook 或 DuckDB 中研究数据 | [Python](#python) |
 | 给 Agent 增加 REST API 或 MCP 的使用指引 | [Agent Skills](#agent-skills) |
+| 在 Agent 中查询场外基金持仓与申赎交易 | [ThsFund-Skill（爱基金官方交易 Skill）](https://github.com/Hithink-Tech-Org/ThsFund-Skill) |
 | 在 DeepSeek Harness 中取数、看图和制作看板 | [DeepSeek Harness 插件](#deepseek-harness-插件) |
 | 打开客户端直接体验金融数据与分析 | [同花顺AI客户端](#同花顺ai客户端) |
 
