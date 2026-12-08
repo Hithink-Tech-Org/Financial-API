@@ -26,7 +26,7 @@ hithink-finance news stock-timeline-list --thscode <value> --offset <value> --fo
 ## 窗口与分页
 
 - 无额外时间窗口限制，仍按命令参数和上游返回为准。
-- 首屏 --offset first，后续原样回传响应 offset，以 has_more=false 判断结束；--size 可省略。每次命令只请求一页。
+- 首屏使用 --offset first，后续原样回传响应 offset，以 has_more=false 判断结束。--size 设置每页条数，范围 1 至 100；跨页汇总时按 items[].id 去重。
 
 ## 常见错误
 

@@ -64,7 +64,7 @@
 | 公募基金 | 基金档案、经理、持仓、净值、区间收益、回撤和场内行情 | [公募基金](docs/api/fund/README.md) |
 | 公开期货与期权 | 品种和合约、分时和日 K，以及期货交易日程、持仓、仓单和基差 | [期货](docs/api/futures/README.md) · [期权](docs/api/options/README.md) |
 | 港股新股 | 递表、认购和上市日历，以及发行价格和每手股数 | [港股新股](docs/api/hk-share/README.md) |
-| 资讯事件 | 资讯详情、快讯、公告解读、专题、异动解读和个股分时新闻 | [资讯事件](docs/api/news/README.md) |
+| 资讯事件 | 资讯详情、快讯、公告列表与公告解读、专题、异动解读和个股分时新闻 | [资讯事件](docs/api/news/README.md) |
 | 批量导出与本地研究 | 全市场全量或增量日 K、公司行动等数据文件，以及本地 DuckDB 查询与导出 | [Market Dumps](docs/api/market-dumps.md) · [marketdb](python/toolkit/marketdb/README.md) |
 
 分钟 K、tick、Level-2、港股和美股行情、宏观数据、新闻公告和研报原文、基金申赎交易超出本数据服务公开接入范围（场外基金持仓查询与申赎交易可搭配同组织的 [ThsFund-Skill](https://github.com/Hithink-Tech-Org/ThsFund-Skill) 使用）。资金流向、高频动向和专业期货期权等端内专用能力可在[同花顺AI客户端](#同花顺ai客户端)使用。实际权限、频率和时间范围以账号授权和接口文档为准。

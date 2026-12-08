@@ -13,8 +13,9 @@ import fuyao
     ('news_article_detail', '/api/news/article/detail', {'client_type': 'web', 'encoded_seq': 'opaque?x=1'}),
     ('news_flash_list', '/api/news/flash/list', {'tag_id': 1, 'seq': '9007199254740993'}),
     ('news_flash_refresh', '/api/news/flash/refresh', {'tag_id': 1, 'seq': '9223372036854775807', 'create_time_ms': 1792022400000}),
+    ('news_notice_list', '/api/news/notice/list', {'thscode': '300033.SZ', 'ctime': '0', 'limit': 20, 'classify': 'all'}),
     ('news_notice_detail', '/api/news/notice/detail', {'seq': 'notice-opaque'}),
-    ('news_topic_hot_list', '/api/news/topic/hot-list', {'tab_id': 1, 'cursor': 'opaque+/=', 'limit': 10, 'important_only': True}),
+    ('news_topic_hot_list', '/api/news/topic/hot-list', {'cursor': 'opaque+/=', 'limit': 10, 'important_only': True}),
     ('news_anomaly_analysis', '/api/news/anomaly/analysis', {'begin_date': '2020-01-01', 'end_date': '2026-10-16', 'thscode': 'upstream-code'}),
     ('news_stock_timeline_list', '/api/news/stock/timeline-list', {'thscode': '300033.SZ', 'offset': 'first', 'size': 100}),
 ])
@@ -37,8 +38,13 @@ def test_news_routes_are_lossless(monkeypatch, function_name, path, params):
     ('news_flash_list', {'tag_id': 1, 'seq': '9223372036854775808'}),
     ('news_flash_list', {'tag_id': 1, 'seq': '1.0'}),
     ('news_flash_refresh', {'tag_id': 1, 'seq': '0', 'create_time_ms': 1001}),
-    ('news_topic_hot_list', {'tab_id': 1, 'limit': 11}),
-    ('news_topic_hot_list', {'tab_id': 1, 'important_only': 'false'}),
+    ('news_topic_hot_list', {'limit': 11}),
+    ('news_topic_hot_list', {'important_only': 'false'}),
+    ('news_notice_list', {'thscode': '300033', 'ctime': '0', 'limit': 20, 'classify': 'all'}),
+    ('news_notice_list', {'thscode': ' ', 'ctime': '0', 'limit': 20, 'classify': 'all'}),
+    ('news_notice_list', {'thscode': '300033.SZ', 'ctime': ' ', 'limit': 20, 'classify': 'all'}),
+    ('news_notice_list', {'thscode': '300033.SZ', 'ctime': '0', 'limit': 101, 'classify': 'all'}),
+    ('news_notice_list', {'thscode': '300033.SZ', 'ctime': '0', 'limit': True, 'classify': 'all'}),
     ('news_anomaly_analysis', {'begin_date': '2026-02-30', 'end_date': '2026-10-16'}),
     ('news_anomaly_analysis', {'begin_date': '2026-10-16', 'end_date': '2026-10-15'}),
     ('news_stock_timeline_list', {'thscode': ' ', 'offset': 'first'}),
@@ -56,8 +62,22 @@ def test_news_defaults_keep_omitted_size_and_cursor(monkeypatch):
     calls = []
     monkeypatch.setattr(client, '_get', lambda p, q: calls.append({k: v for k, v in q.items() if v is not None}) or {})
     client.news_stock_timeline_list(thscode='300033.SZ', offset='first')
-    client.news_topic_hot_list(tab_id=1)
-    assert calls == [{'thscode': '300033.SZ', 'offset': 'first'}, {'tab_id': 1, 'limit': 10, 'important_only': 'false'}]
+    client.news_topic_hot_list()
+    client.news_notice_list(thscode='300033.SZ')
+    assert calls == [
+        {'thscode': '300033.SZ', 'offset': 'first'},
+        {'limit': 10, 'important_only': 'false'},
+        {'thscode': '300033.SZ', 'ctime': '0', 'limit': 20, 'classify': 'all'},
+    ]
+
+
+def test_topic_rejects_legacy_tab_parameters(monkeypatch):
+    monkeypatch.setattr(client, '_get', lambda *_: pytest.fail('HTTP must not run'))
+    with pytest.raises(TypeError):
+        client.news_topic_hot_list(tab_id=1)
+    parser = fuyao.build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(['news-topic-hot-list', '--tab-id', '1'])
 
 
 def test_timeline_rejects_legacy_market_parameters(monkeypatch):
@@ -101,8 +121,9 @@ def test_result_code_nulls_keep_distinct_rows_and_pagination(monkeypatch, name, 
     ('news-article-detail', ['--client-type', 'WEB', '--encoded-seq', 'opaque'], 'news_article_detail', {'client_type': 'WEB', 'encoded_seq': 'opaque'}),
     ('news-flash-list', ['--tag-id', '1', '--seq', '9007199254740993'], 'news_flash_list', {'tag_id': 1, 'seq': '9007199254740993'}),
     ('news-flash-refresh', ['--tag-id', '1', '--seq', '0', '--create-time-ms', '1000'], 'news_flash_refresh', {'tag_id': 1, 'seq': '0', 'create_time_ms': 1000}),
+    ('news-notice-list', ['--thscode', '300033.SZ'], 'news_notice_list', {'thscode': '300033.SZ', 'ctime': '0', 'limit': 20, 'classify': 'all'}),
     ('news-notice-detail', ['--seq', 'opaque'], 'news_notice_detail', {'seq': 'opaque'}),
-    ('news-topic-hot-list', ['--tab-id', '1'], 'news_topic_hot_list', {'tab_id': 1, 'cursor': None, 'limit': 10, 'important_only': False}),
+    ('news-topic-hot-list', [], 'news_topic_hot_list', {'cursor': None, 'limit': 10, 'important_only': False}),
     ('news-anomaly-analysis', ['--begin-date', '2026-10-01', '--end-date', '2026-10-16'], 'news_anomaly_analysis', {'begin_date': '2026-10-01', 'end_date': '2026-10-16', 'thscode': None}),
     ('news-stock-timeline-list', ['--thscode', '300033.SZ', '--offset', 'first'], 'news_stock_timeline_list', {'thscode': '300033.SZ', 'offset': 'first', 'size': None}),
 ])

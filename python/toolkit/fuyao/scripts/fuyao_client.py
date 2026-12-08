@@ -2023,7 +2023,8 @@ def news_flash_list(tag_id: int, seq: str) -> dict[str, Any]:
 
 
 def news_flash_refresh(tag_id: int, seq: str, create_time_ms: int) -> dict[str, Any]:
-    """Refresh flashes using a millisecond creation time divisible by 1000."""
+    """Refresh flashes after one known record; seq and create_time_ms must come from the
+    same record, and create_time_ms must be divisible by 1000."""
     _news_integer(tag_id, "tag_id")
     _news_seq(seq)
     _news_integer(create_time_ms, "create_time_ms")
@@ -2032,16 +2033,34 @@ def news_flash_refresh(tag_id: int, seq: str, create_time_ms: int) -> dict[str, 
     return _get("/api/news/flash/refresh", {"tag_id": tag_id, "seq": seq, "create_time_ms": create_time_ms})
 
 
+def news_notice_list(thscode: str, ctime: str = "0", limit: int = 20,
+                     classify: str = "all") -> dict[str, Any]:
+    """Query one announcement page; ctime is the cursor from next_ctime, first page '0'.
+    Pass next_ctime unchanged as a string, including decimal or scientific notation."""
+    _news_text(thscode, "thscode")
+    if not re.fullmatch(r"[0-9A-Za-z]+\.[A-Za-z]+", thscode):
+        raise ValueError("thscode must be a single complete security code")
+    _news_text(ctime, "ctime")
+    _news_text(classify, "classify")
+    _news_integer(limit, "limit")
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be within 1..100")
+    return _get("/api/news/notice/list",
+                {"thscode": thscode, "ctime": ctime, "limit": limit, "classify": classify})
+
+
 def news_notice_detail(seq: str) -> dict[str, Any]:
-    """Query announcement detail and its structured interpretation."""
+    """Query announcement detail and its structured interpretation. An unknown seq fails
+    upstream as target-not-found (FUYAO_3001); take seq from the announcement list."""
     _news_text(seq, "seq", segment=True)
     return _get("/api/news/notice/detail", {"seq": seq})
 
 
-def news_topic_hot_list(tab_id: int, cursor: str | None = None, limit: int = 10,
+def news_topic_hot_list(cursor: str | None = None, limit: int = 10,
                         important_only: bool = False) -> dict[str, Any]:
-    """Query one topic page; pass next_cursor unchanged for subsequent pages."""
-    _news_integer(tab_id, "tab_id")
+    """Query one topic page; pass next_cursor unchanged for subsequent pages. limit counts
+    normal rows only and pinned topics are returned in addition; important_only filters
+    normal rows only and pinned topics are still returned."""
     _news_integer(limit, "limit")
     if not 1 <= limit <= 10:
         raise ValueError("limit must be within 1..10")
@@ -2049,7 +2068,7 @@ def news_topic_hot_list(tab_id: int, cursor: str | None = None, limit: int = 10,
         raise ValueError("cursor must be text")
     if not isinstance(important_only, bool):
         raise ValueError("important_only must be boolean")
-    return _get("/api/news/topic/hot-list", {"tab_id": tab_id, "cursor": cursor, "limit": limit, "important_only": str(important_only).lower()})
+    return _get("/api/news/topic/hot-list", {"cursor": cursor, "limit": limit, "important_only": str(important_only).lower()})
 
 
 def news_anomaly_analysis(begin_date: str, end_date: str, thscode: str | None = None) -> dict[str, Any]:
@@ -2065,7 +2084,9 @@ def news_anomaly_analysis(begin_date: str, end_date: str, thscode: str | None = 
 
 def news_stock_timeline_list(thscode: str, offset: str,
                              size: int | None = None) -> dict[str, Any]:
-    """Query one timeline page; omit size to use the service's default behavior."""
+    """Query one timeline page; offset is 'first' and then the response offset. An invalid
+    offset fails upstream (FUYAO_5003), so never build one yourself. Omit size for the
+    service default; adjacent pages can overlap, dedupe by items[].id."""
     for field, value in (("thscode", thscode), ("offset", offset)):
         _news_text(value, field)
     if not re.fullmatch(r"[0-9A-Za-z]+\.[A-Za-z]+", thscode):
@@ -2084,8 +2105,9 @@ __all__ = [
     "financials_income_statements_batch",
     "financials_balance_sheets_batch",
     "financials_cash_flow_statements_batch",
-    "news_article_detail", "news_flash_list", "news_flash_refresh", "news_notice_detail",
-    "news_topic_hot_list", "news_anomaly_analysis", "news_stock_timeline_list",
+    "news_article_detail", "news_flash_list", "news_flash_refresh", "news_notice_list",
+    "news_notice_detail", "news_topic_hot_list", "news_anomaly_analysis",
+    "news_stock_timeline_list",
     "FuyaoApiError",
     "tickers_search",
     "tickers_list",

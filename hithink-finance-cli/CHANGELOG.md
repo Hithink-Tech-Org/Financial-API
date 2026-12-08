@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8 - 2026-12-08
+
+- 新增 `news notice-list`，支持按 A 股代码分页查询公告，并将列表中的 `seq` 用于 `news notice-detail`。分页时原样回传 `next_ctime` 字符串，支持小数和科学计数法游标。
+- 热门专题使用 `news topic-hot-list` 查询，支持 `--cursor`、`--limit` 和 `--important-only`。从旧版本升级时，请移除命令中的 `--tab-id`。
+- 补齐公告列表、翻页与详情联合使用指引及真实响应示例，统一资讯命令的参数和标识说明。
+
 ## 0.2.7 - 2026-12-02
 
 - CLI 诊断信息会完整遮蔽 Authorization 请求头中的 Bearer 凭据。

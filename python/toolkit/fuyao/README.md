@@ -30,7 +30,7 @@ python/toolkit/fuyao/
 - A 股新股发行与申购日历、港股递表、认购与发行详情
 - 全市场 Market Dumps 的远端签出流程
 
-分钟 K、tick、海外行情、宏观数据、新闻公告原文和研报不在当前公开能力内。
+分钟 K、tick、海外行情、宏观数据和研报不在当前公开能力内。
 
 ## 安装与认证
 
@@ -124,7 +124,7 @@ python python/toolkit/fuyao/scripts/fuyao.py hk-ipo-issue-detail --issue-code HK
 | 特色数据 | `limit-up-pool`, `limit-down-pool`, `limit-break-pool`, `limit-up-ladder`, `anomaly-analysis-*`, 热榜和龙虎榜命令 |
 | 统计与业务记录 | `limit-up-statistics`, `dragon-tiger-stock-institution`, `dragon-tiger-department-*`, `abnormal-monitor-list`, `auction-stock-opportunities`, `auction-opportunity-dates` |
 | 新股 | `a-share-ipo-calendar`, `hk-ipo-applications`, `hk-ipo-calendar`, `hk-ipo-issue-detail` |
-| 资讯 | `news-article-detail`, `news-flash-list`, `news-flash-refresh`, `news-notice-detail`, `news-topic-hot-list`, `news-anomaly-analysis`, `news-stock-timeline-list` |
+| 资讯 | `news-article-detail`, `news-flash-list`, `news-flash-refresh`, `news-notice-list`, `news-notice-detail`, `news-topic-hot-list`, `news-anomaly-analysis`, `news-stock-timeline-list` |
 
 具体参数始终以当前 `--help` 和函数签名为准；上游字段解释见 [REST API 契约](../../../docs/api/README.md)。
 
@@ -160,6 +160,19 @@ valuations = a_share_valuations_snapshot([hit["thscode"]])
 调用前从名称消歧为唯一 `thscode`，不要猜交易所后缀。Python 函数会处理其明确支持的输入校验、重试、分页或时间窗口辅助；不要从旧文档推断当前签名。
 
 ## 输出与错误
+
+公告列表可以与详情联合使用。先查询第一页，将返回的 `next_ctime` 字符串原样用于下一页，并把列表中的 `seq` 传给详情：
+
+```python
+from fuyao_client import news_notice_list, news_notice_detail
+
+first = news_notice_list("300033.SZ", ctime="0", limit=3)
+if first["items"]:
+    next_page = news_notice_list("300033.SZ", ctime=first["next_ctime"], limit=3)
+    detail = news_notice_detail(first["items"][0]["seq"])
+```
+
+游标按字符串原样回传，包括科学计数法形式；继续分页直至 `items` 为空。完整响应示例见公告模块的[个股公告列表](../../../docs/api/news/news-notice.md#notice-list)和[公告详情与解读](../../../docs/api/news/news-notice.md#notice-detail)。
 
 批量入口为 `prices_historical_batch`、`index_prices_historical_batch`、`fund_market_historical_batch` 与三种 `financials_*_batch` 函数；对应脚本命令是 `prices-historical-batch`、`index-historical-batch`、`fund-historical-batch`、`financials-income-batch`、`financials-balance-batch`、`financials-cashflow-batch`。新函数接收 `thscodes` 字符串或可迭代代码集合；新命令使用 `--thscodes`，时间、复权和财报条件由整批共享。六个入口每批最多 10 个原始代码，先检查上限再规范化、稳定去重。
 

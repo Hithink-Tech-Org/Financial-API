@@ -90,13 +90,14 @@ const EXPECTED_BASE_IDS = [
   'special.dragon-tiger',
 ];
 
-test('registers all 113 remote capabilities with unique command paths', () => {
+test('registers all 114 remote capabilities with unique command paths', () => {
   expect(remoteCapabilities.map((capability) => capability.id).sort()).toEqual(
     [
       ...EXPECTED_BASE_IDS,
       'news.article-detail',
       'news.flash-list',
       'news.flash-refresh',
+      'news.notice-list',
       'news.notice-detail',
       'news.topic-hot-list',
       'news.anomaly-analysis',
@@ -124,7 +125,7 @@ test('registers all 113 remote capabilities with unique command paths', () => {
     ].sort(),
   );
   expect(new Set(remoteCapabilities.map((capability) => capability.command.join(' '))).size).toBe(
-    113,
+    114,
   );
   expect(remoteCapabilities.every((capability) => capability.method === 'GET')).toBe(true);
 });

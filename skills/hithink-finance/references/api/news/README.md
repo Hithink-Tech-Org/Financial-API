@@ -12,12 +12,13 @@
 | 需求 / 文档 | 接口或工具 | 使用范围 |
 | --- | --- | --- |
 | [资讯详情](article-detail.md) | `GET /api/news/article/detail` | 公开 |
-| [公告详情与解读](notice-detail.md) | `GET /api/news/notice/detail` | 公开 |
 | [热门深度专题](topic-hot-list.md) | `GET /api/news/topic/hot-list` | 公开 |
 | [日期范围异动解读](anomaly-analysis.md) | `GET /api/news/anomaly/analysis` | 公开 |
 | [个股分时新闻](stock-timeline-list.md) | `GET /api/news/stock/timeline-list` | 公开 |
 | [快讯列表](news-flash.md#flash-list) | `GET /api/news/flash/list` | 公开 |
 | [快讯刷新](news-flash.md#flash-refresh) | `GET /api/news/flash/refresh` | 公开 |
+| [个股公告列表](news-notice.md#notice-list) | `GET /api/news/notice/list` | 公开 |
+| [公告详情与解读](news-notice.md#notice-detail) | `GET /api/news/notice/detail` | 公开 |
 
 ## 资讯事件
 

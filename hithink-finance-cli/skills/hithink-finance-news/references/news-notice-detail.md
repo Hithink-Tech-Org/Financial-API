@@ -17,7 +17,7 @@ hithink-finance news notice-detail --seq <value> --format json
 
 | 参数                     | 必填 | 说明                                                                        |
 | ------------------------ | ---- | --------------------------------------------------------------------------- |
-| `--seq <value>`          | 是   | opaque announcement identifier                                              |
+| `--seq <value>`          | 是   | announcement seq taken from notice-list items[].seq                         |
 | `--output <path>`        | 否   | write the response or data rows to a file                                   |
 | `--file-format <format>` | 否   | output file format (requires --output)；可选: json, ndjson, csv；默认: json |
 

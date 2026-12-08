@@ -39,6 +39,18 @@ const routes = [
     { tag_id: '1', seq: '9223372036854775807', create_time_ms: '1792022400000' },
   ],
   [
+    'notice-list',
+    '/api/news/notice/list',
+    ['--thscode', '300033.SZ'],
+    { thscode: '300033.SZ', ctime: '0', limit: '20', classify: 'all' },
+  ],
+  [
+    'notice-list',
+    '/api/news/notice/list',
+    ['--thscode', '300033.SZ', '--ctime', '1699999999', '--limit', '50', '--classify', 'report'],
+    { thscode: '300033.SZ', ctime: '1699999999', limit: '50', classify: 'report' },
+  ],
+  [
     'notice-detail',
     '/api/news/notice/detail',
     ['--seq', 'notice-opaque'],
@@ -47,8 +59,8 @@ const routes = [
   [
     'topic-hot-list',
     '/api/news/topic/hot-list',
-    ['--tab-id', '1', '--cursor', 'next+/=', '--important-only', 'true'],
-    { tab_id: '1', cursor: 'next+/=', limit: '10', important_only: 'true' },
+    ['--cursor', 'next+/=', '--important-only', 'true'],
+    { cursor: 'next+/=', limit: '10', important_only: 'true' },
   ],
   [
     'anomaly-analysis',
@@ -88,6 +100,24 @@ const responses: Record<string, unknown> = {
   },
   'flash-list': { items: [flash, { ...flash, id: '2', seq: '2' }] },
   'flash-refresh': { items: [flash, { ...flash, id: '2', seq: '2' }] },
+  'notice-list': {
+    items: [
+      {
+        seq: 'notice-opaque',
+        guid: 'notice-guid',
+        title: '公告',
+        time: '1699999999',
+        date: '2026-01-05',
+        pc_url: 'https://example.com/notice',
+        type: null,
+        note_type: null,
+      },
+    ],
+    total: 1,
+    is_classify: false,
+    types: [{ name: '全部', value: 'all', stat: 'all' }],
+    next_ctime: '1699999999',
+  },
   'notice-detail': {
     seq: 'notice-opaque',
     title: '公告',
@@ -175,7 +205,15 @@ test.each([
   ['news.flash-list', { tagId: 1, seq: '9223372036854775808' }],
   ['news.flash-list', { tagId: 1, seq: '1.0' }],
   ['news.flash-refresh', { tagId: 1, seq: '0', createTimeMs: 1001 }],
-  ['news.topic-hot-list', { tabId: 1, limit: 11 }],
+  ['news.topic-hot-list', { limit: 11 }],
+  ['news.topic-hot-list', { tabId: 1 }],
+  ['news.notice-list', { thscode: '300033', ctime: '0', limit: 20, classify: 'all' }],
+  ['news.notice-list', { thscode: '300033.SZ', ctime: '0', limit: 101, classify: 'all' }],
+  ['news.notice-list', { thscode: '300033.SZ', ctime: '0', limit: 20, classify: ' ' }],
+  [
+    'news.notice-list',
+    { thscode: '300033.SZ', ctime: '0', limit: 20, classify: 'all', type: 'stock' },
+  ],
   ['news.anomaly-analysis', { beginDate: '2026-02-30', endDate: '2026-10-16' }],
   ['news.anomaly-analysis', { beginDate: '2026-10-16', endDate: '2026-10-15' }],
   ['news.stock-timeline-list', { thscode: ' ', offset: 'first' }],
@@ -191,7 +229,7 @@ test.each([
   expect(capability.inputSchema.safeParse(input).success).toBe(false);
 });
 
-test('news discovery contains exactly the seven public routes', () => {
+test('news discovery contains exactly the eight public routes', () => {
   expect(
     remoteCapabilities
       .filter((capability) => capability.command[0] === 'news')
@@ -200,6 +238,7 @@ test('news discovery contains exactly the seven public routes', () => {
     ['news.article-detail', 'news article-detail', '/api/news/article/detail'],
     ['news.flash-list', 'news flash-list', '/api/news/flash/list'],
     ['news.flash-refresh', 'news flash-refresh', '/api/news/flash/refresh'],
+    ['news.notice-list', 'news notice-list', '/api/news/notice/list'],
     ['news.notice-detail', 'news notice-detail', '/api/news/notice/detail'],
     ['news.topic-hot-list', 'news topic-hot-list', '/api/news/topic/hot-list'],
     ['news.anomaly-analysis', 'news anomaly-analysis', '/api/news/anomaly/analysis'],
@@ -208,4 +247,10 @@ test('news discovery contains exactly the seven public routes', () => {
   expect(
     remoteCapabilities.some((capability) => capability.endpoint === '/api/news/events/search'),
   ).toBe(false);
+});
+
+test('announcement list pages by next_ctime without has-more metadata', () => {
+  const capability = remoteCapabilities.find((candidate) => candidate.id === 'news.notice-list')!;
+  expect(capability.pagingEnd).toBeUndefined();
+  expect(capability.paging).toBe('offset');
 });

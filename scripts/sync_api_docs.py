@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 STATE = Path(".agents/skills/sync-api-docs/references/sync-state.json")
 CONFIG = Path(".agents/skills/sync-api-docs/references/taxonomy.json")
+PAGE_MAP = "docs/api/page-map.json"
 SITE = "https://fuyao.aicubes.cn"
 ENDPOINT = re.compile(r"\b(GET|POST|PUT|DELETE|PATCH) (/api/[a-zA-Z0-9_/{}/-]+)")
 LINK = re.compile(r"(?<!!)\[([^\]\n]+)\]\(([^\s)]+)\)")
@@ -616,7 +617,7 @@ def render(source: Path, config: dict) -> tuple[dict[str, str], dict]:
         outputs[entry] = entry_template.replace("{{domains}}", domain_links.rstrip())
     outputs = group_rest_pages(outputs, records)
     entries = [{k: v for k, v in r.items() if k != "body"} for r in records]
-    outputs["docs/api/page-map.json"] = json.dumps(
+    outputs[PAGE_MAP] = json.dumps(
         {
             "version": 1,
             "entries": [
@@ -679,19 +680,79 @@ def validate_links(outputs: dict[str, str], target: Path) -> None:
                     raise DocumentError(f"Missing fragment: {name} -> {url}")
 
 
-def synchronize(source: Path, target: Path, config: dict, check: bool = False) -> dict:
-    if source.resolve() == target.resolve() or target.resolve().is_relative_to(
-        source.resolve()
-    ):
-        raise DocumentError("Target must be outside the frontend source")
-    outputs, state = render(source, config)
-    validate_links(outputs, target)
-    state_file = target / STATE
-    old = (
-        json.loads(state_file.read_text(encoding="utf-8"))
-        if state_file.exists()
-        else {"outputs": {}}
+def scope_navigation(outputs: dict, target: Path, selected: list[dict], previous: list[dict]) -> dict:
+    navigation = {}
+    for kind, root in (("rest", "docs/api"), ("mcp", "docs/mcp")):
+        domains = {r["domain"] for r in selected + previous if r["kind"] == kind}
+        if not domains:
+            continue
+        name = f"{root}/README.md"
+        body = safe_target(target, name).read_text(encoding="utf-8")
+        for domain in sorted(domains):
+            pattern = rf"(?m)^.*\]\({re.escape(domain)}/README\.md\)[^\n]*\n?"
+            replacement = re.search(pattern, outputs[name])
+            line = replacement[0] if replacement else ""
+            if re.search(pattern, body):
+                body = re.sub(pattern, lambda _, value=line: value, body)
+            elif line:
+                body = body.rstrip() + "\n" + line
+        navigation[name] = body
+    return navigation
+
+
+def scope_pages(outputs: dict, state: dict, old: dict, target: Path, pages: set[str]) -> tuple[dict, dict]:
+    if not old.get("entries"):
+        raise DocumentError("Page-scoped synchronization requires an existing full sync state")
+    known = {r["page"] for r in old["entries"] + state["entries"]}
+    if missing := pages - known:
+        raise DocumentError(f"Unknown source pages: {sorted(missing)}")
+    selected = [r for r in state["entries"] if r["page"] in pages]
+    previous = [r for r in old["entries"] if r["page"] in pages]
+    paths = {r["output"] for r in selected + previous}
+    paths.update(
+        f"docs/{'api' if r['kind'] == 'rest' else 'mcp'}/{r['domain']}/README.md"
+        for r in selected + previous
     )
+    paths.add(PAGE_MAP)
+    entries, inserted = [], False
+    for record in old["entries"]:
+        if record["page"] in pages:
+            if not inserted:
+                entries.extend(selected)
+                inserted = True
+        else:
+            entries.append(record)
+    if not inserted:
+        entries.extend(selected)
+    scoped = {name: body for name, body in outputs.items() if name in paths}
+    navigation = scope_navigation(outputs, target, selected, previous)
+    paths.update(navigation)
+    scoped.update(navigation)
+    scoped[PAGE_MAP] = json.dumps(
+        {
+            "version": 1,
+            "entries": [
+                {key: r[key] for key in ("page", "page_title", "domain", "title", "id", "output")}
+                | {"section_anchor": r.get("section_anchor", "")}
+                for r in entries if r["kind"] == "rest"
+            ],
+        }, ensure_ascii=False, indent=2,
+    ) + "\n"
+    merged = dict(old) | {"entries": entries}
+    sources = {r["source"] for r in selected + previous}
+    merged["sources"] = {name: value for name, value in old["sources"].items() if name not in sources}
+    merged["sources"].update({name: value for name, value in state["sources"].items() if name in sources})
+    merged["outputs"] = {name: value for name, value in old["outputs"].items() if name not in paths}
+    merged["outputs"].update({name: digest(body) for name, body in scoped.items()})
+    # Preserve both current files and their prior sync hashes outside this scope.
+    preserved = {
+        name: safe_target(target, name).read_text(encoding="utf-8")
+        for name in old["outputs"] if name not in paths
+    }
+    return preserved | scoped, merged
+
+
+def output_changes(target: Path, config: dict, old: dict, outputs: dict) -> tuple[list[str], list[str]]:
     owned_roots = tuple(
         f"{root}/{domain}"
         for root in ("docs/api", "docs/mcp")
@@ -717,16 +778,10 @@ def synchronize(source: Path, target: Path, config: dict, check: bool = False) -
     for name in removed:
         if not name.startswith(("docs/api/", "docs/mcp/")):
             raise DocumentError(f"Unowned deletion: {name}")
-    state_text = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
-    state_changed = (
-        not state_file.exists() or state_file.read_text(encoding="utf-8") != state_text
-    )
-    if check:
-        if changed or removed or state_changed:
-            raise DocumentError(
-                f"Document drift: {len(changed)} changed, {len(removed)} removed, state={state_changed}"
-            )
-        return state
+    return changed, removed
+
+
+def apply_outputs(target: Path, old: dict, outputs: dict, changed: list[str], removed: list[str], state_text: str) -> None:
     # Refuse to overwrite local edits to previously generated files.
     for name in set(changed) | set(removed):
         path = safe_target(target, name)
@@ -737,6 +792,10 @@ def synchronize(source: Path, target: Path, config: dict, check: bool = False) -
             raise DocumentError(f"Generated file has local modifications: {name}")
     mutations = {name: outputs[name] for name in changed}
     mutations[str(STATE).replace("\\", "/")] = state_text
+    replace_outputs(target, mutations, removed)
+
+
+def replace_outputs(target: Path, mutations: dict, removed: list[str]) -> None:
     backups = {
         name: (
             safe_target(target, name).read_bytes()
@@ -774,6 +833,10 @@ def synchronize(source: Path, target: Path, config: dict, check: bool = False) -
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(value)
         raise
+    remove_empty_generated_directories(target)
+
+
+def remove_empty_generated_directories(target: Path) -> None:
     for folder in ("docs/api", "docs/mcp"):
         for directory in sorted(
             (target / folder).rglob("*"), key=lambda p: len(p.parts), reverse=True
@@ -781,6 +844,28 @@ def synchronize(source: Path, target: Path, config: dict, check: bool = False) -
             safe_target(target, directory.relative_to(target).as_posix())
             if directory.is_dir() and not any(directory.iterdir()):
                 directory.rmdir()
+
+
+def synchronize(source: Path, target: Path, config: dict, check: bool = False,
+                pages: set[str] | None = None) -> dict:
+    if source.resolve() == target.resolve() or target.resolve().is_relative_to(source.resolve()):
+        raise DocumentError("Target must be outside the frontend source")
+    outputs, state = render(source, config)
+    state_file = target / STATE
+    old = json.loads(state_file.read_text(encoding="utf-8")) if state_file.exists() else {"outputs": {}}
+    if pages:
+        outputs, state = scope_pages(outputs, state, old, target, pages)
+    validate_links(outputs, target)
+    changed, removed = output_changes(target, config, old, outputs)
+    state_text = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
+    state_changed = not state_file.exists() or state_file.read_text(encoding="utf-8") != state_text
+    if check:
+        if changed or removed or state_changed:
+            raise DocumentError(
+                f"Document drift: {len(changed)} changed, {len(removed)} removed, state={state_changed}"
+            )
+    else:
+        apply_outputs(target, old, outputs, changed, removed, state_text)
     return state
 
 
@@ -788,6 +873,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-repo", required=True, type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--page", action="append", help="sync only this source-page slug; repeat for multiple pages")
     args = parser.parse_args()
     try:
         config = json.loads((ROOT / CONFIG).read_text(encoding="utf-8"))
@@ -797,7 +883,8 @@ def main() -> int:
             )
             for kind, name in [("rest", "api"), ("mcp", "mcp")]
         }
-        state = synchronize(args.source_repo, ROOT, config, args.check)
+        state = synchronize(args.source_repo, ROOT, config, args.check,
+                            pages=set(args.page) if args.page else None)
         print(
             f"REST {sum(r['kind'] == 'rest' for r in state['entries'])}; MCP {sum(r['kind'] == 'mcp' for r in state['entries'])}; documents synchronized"
         )

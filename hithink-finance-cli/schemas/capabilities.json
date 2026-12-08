@@ -914,6 +914,15 @@
       "source": "remote"
     },
     {
+      "id": "news.notice-list",
+      "command": ["news", "notice-list"],
+      "endpoint": "/api/news/notice/list",
+      "method": "GET",
+      "paging": "offset",
+      "window": "none",
+      "source": "remote"
+    },
+    {
       "id": "news.stock-timeline-list",
       "command": ["news", "stock-timeline-list"],
       "endpoint": "/api/news/stock/timeline-list",

@@ -46,6 +46,29 @@ export const newsFlashOutput = z
   })
   .loose();
 
+export const newsNoticePageOutput = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          seq: text,
+          guid: optionalText,
+          title: text,
+          time: text,
+          date: optionalText,
+          pc_url: text,
+          type: optionalText,
+          note_type: optionalText,
+        })
+        .loose(),
+    ),
+    total: integer,
+    is_classify: z.boolean(),
+    types: z.array(z.object({ name: text, value: text, stat: text }).loose()),
+    next_ctime: text.nullable().optional(),
+  })
+  .loose();
+
 export const newsNoticeOutput = z
   .object({
     seq: text,

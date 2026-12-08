@@ -26,7 +26,7 @@ description: 当任务需要获取金融数据来研究个股走势、分析公�
 | 基金资料、基金公司、基金经理、净值、持仓、基金财务、基金资讯、基金回测、基金指标、QDII 额度和 ETF/LOF 行情 | [公募基金](references/api/fund/README.md) |
 | 期货品种、合约、持仓、仓单、基差、日程与行情 | [期货](references/api/futures/README.md) |
 | 期权品种、合约与行情 | [期权](references/api/options/README.md) |
-| 资讯详情、快讯、公告解读、专题、异动解读与分时新闻 | [资讯](references/api/news/README.md) |
+| 资讯详情、快讯、公告列表与公告解读、专题、异动解读与分时新闻 | [资讯](references/api/news/README.md) |
 | 全市场历史数据文件、数据包与下载契约 | [Market Dumps](references/api/market-dumps.md) |
 
 ## 请求与结果规则

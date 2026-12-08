@@ -1,4 +1,4 @@
-"""The news domain exposes seven public contracts and one client-only route."""
+"""The news domain exposes eight public operations and one client-only route."""
 
 from pathlib import Path
 
@@ -11,12 +11,15 @@ def test_news_public_contracts_and_common_null_semantics():
     for page in [
         "article-detail",
         "news-flash",
-        "notice-detail",
+        "news-notice",
         "topic-hot-list",
         "anomaly-analysis",
         "stock-timeline-list",
     ]:
         assert page + ".md" in rest_index
+    notice = (ROOT / "docs/api/news/news-notice.md").read_text(encoding="utf-8")
+    assert "GET /api/news/notice/list" in notice
+    assert "GET /api/news/notice/detail" in notice
     common = (ROOT / "docs/api/README.md").read_text(encoding="utf-8")
     assert "代码" in common and "`null`" in common
     skill = (ROOT / "skills/hithink-finance/SKILL.md").read_text(encoding="utf-8")

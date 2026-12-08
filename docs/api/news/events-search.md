@@ -5,7 +5,7 @@
 通过受控筛选条件检索资讯事件库，返回事件、正文、评级、主体影响、关联股票、行业概念及关联事件等完整业务字段。
 
 - 本页接口结构用于说明同花顺AI客户端内的数据契约，当前不作为端外接入入口。
-- 返回统一 `ApiResponse` 信封；超出单实例每秒 5 次的请求返回 `code=4001`。
+- 返回统一 `ApiResponse` 信封；请求过于频繁时返回 `code=4001`。
 - 仅支持下表查询参数，不预设新闻来源或主体影响范围；响应保留完整已声明业务字段。
 - 标准时间查询使用 `yyyy-MM-dd`；其他时间字段保留数据源原始字符串格式。
 
@@ -28,7 +28,7 @@ GET /api/news/events/search
 
 ## 请求示例
 
-以下命令仅展示接口路径与参数格式，当前不可用于外部调用；AI 客户端会自动携带已登录身份。
+以下命令展示接口路径与参数格式，用于理解客户端内的查询方式。
 
 ```bash
 curl 'https://fuyao.aicubes.cn/api/news/events/search?query=%E6%B5%99%E6%B1%9F&search_param=event_name&size=1'
@@ -147,7 +147,7 @@ curl 'https://fuyao.aicubes.cn/api/news/events/search?query=%E6%B5%99%E6%B1%9F&s
 
 ## 返回字段
 
-查询不预设新闻来源或主体影响范围。响应继续提供以下完整业务字段；`news_source` 是返回字段，不是本接口的查询参数。
+响应包含以下业务字段，`news_source` 表示新闻来源。
 
 `data` 元数据：
 
@@ -165,34 +165,44 @@ curl 'https://fuyao.aicubes.cn/api/news/events/search?query=%E6%B5%99%E6%B1%9F&s
 | `event_summary` | string \| null | 事件摘要。 |
 | `standard_time` | string \| null | 事件标准时间，查询边界使用 `yyyy-MM-dd`。 |
 | `event_grading` | object \| null | 事件评级，包含 `score`、`score_reason`、`score_num`。 |
-| `related_industry` / `related_concept` | array | 关联行业、概念，子字段见下表。 |
-| `url` / `content` | string \| null | 事件链接、正文。 |
+| `related_industry` | array | 关联行业列表，子字段见下表。 |
+| `related_concept` | array | 关联概念列表，子字段见下表。 |
+| `url` | string \| null | 链接。 |
+| `content` | string \| null | 正文。 |
 | `event_type` | array of string \| null | 事件类型列表。 |
 | `event_subject` | array of object \| null | 事件主体及影响。 |
 | `related_stock` | array of object \| null | 关联个股及影响。 |
-| `event_time` / `create_time` / `publish_time` | string \| null | 事件发生、创建和发布时间，保留数据源原始字符串格式。 |
+| `event_time` | string \| null | 事件发生时间，保留原始字符串格式。 |
+| `create_time` | string \| null | 创建时间，保留原始字符串格式。 |
+| `publish_time` | string \| null | 发布时间，保留原始字符串格式。 |
 | `is_core` | string \| null | 数据源给出的核心事件标记，保留原始字符串。 |
-| `same_events` / `related_events` | array of object \| null | 同类或关联事件摘要，子字段见下表。 |
-| `news_source` | string \| null | 新闻来源名称，查询不固定限定某个来源。 |
+| `same_events` | array of object \| null | 同类事件摘要列表，子字段见下表。 |
+| `related_events` | array of object \| null | 关联事件摘要列表，子字段见下表。 |
+| `news_source` | string \| null | 新闻来源名称。 |
 | `raw_semantic_score` | number \| null | 数据源给出的原始语义匹配分数。 |
 
 `event_grading` 子字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `score` / `score_reason` | string \| null | 评级及评级原因。 |
+| `score` | string \| null | 评级。 |
+| `score_reason` | string \| null | 评级原因。 |
 | `score_num` | number \| null | 数值评级分数。 |
 
 `related_industry[]` / `related_concept[]` 子字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `code` / `name` | string \| null | 行业或概念代码、名称。 |
-| `score` / `score_reason` | string \| null | 评级及评级原因。 |
+| `code` | string \| null | 行业或概念代码。 |
+| `name` | string \| null | 行业或概念名称。 |
+| `score` | string \| null | 评级。 |
+| `score_reason` | string \| null | 评级原因。 |
 | `score_num` | number \| null | 数值评级分数。 |
 | `to_stock` | integer \| null | 数据源给出的关联股票标记，保留原始整数。 |
-| `influence` / `influence_reason` | string \| null | 影响及影响原因。 |
-| `correlation` / `correlation_reason` | string \| null | 关联程度及关联原因。 |
+| `influence` | string \| null | 影响倾向。 |
+| `influence_reason` | string \| null | 影响原因。 |
+| `correlation` | string \| null | 关联程度。 |
+| `correlation_reason` | string \| null | 关联原因。 |
 | `source` | string \| null | 数据源给出的关联来源。 |
 
 `event_subject[]` 子字段：
@@ -200,24 +210,33 @@ curl 'https://fuyao.aicubes.cn/api/news/events/search?query=%E6%B5%99%E6%B1%9F&s
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | integer \| null | 主体标识。 |
-| `name` / `standard_name` | string \| null | 主体名称、标准名称。 |
-| `influence` / `influence_reason` | string \| null | 主体影响及原因，可能包含中性。 |
+| `name` | string \| null | 主体名称。 |
+| `standard_name` | string \| null | 主体标准名称。 |
+| `influence` | string \| null | 主体影响倾向，可能包含中性。 |
+| `influence_reason` | string \| null | 主体影响原因。 |
 
 `related_stock[]` 子字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `code` / `name` | string \| null | 关联股票代码、名称。 |
-| `score` / `score_reason` | string \| null | 评级及评级原因。 |
-| `influence` / `influence_reason` | string \| null | 对关联个股的影响及原因。 |
+| `code` | string \| null | 关联股票代码。 |
+| `name` | string \| null | 关联股票名称。 |
+| `score` | string \| null | 评级。 |
+| `score_reason` | string \| null | 评级原因。 |
+| `influence` | string \| null | 影响倾向。 |
+| `influence_reason` | string \| null | 影响原因。 |
 | `source` | string \| null | 数据源给出的关联来源。 |
 
 `same_events[]` / `related_events[]` 子字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `event_id` / `event_name` / `event_summary` | string \| null | 关联事件标识、标题、摘要。 |
-| `standard_time` / `event_time` | string \| null | 标准时间、事件发生时间。 |
-| `url` / `news_source` | string \| null | 关联事件链接、新闻来源。 |
+| `event_id` | string \| null | 事件标识。 |
+| `event_name` | string \| null | 事件标题。 |
+| `event_summary` | string \| null | 事件摘要。 |
+| `standard_time` | string \| null | 标准时间，保留原始字符串格式。 |
+| `event_time` | string \| null | 事件发生时间，保留原始字符串格式。 |
+| `url` | string \| null | 链接。 |
+| `news_source` | string \| null | 新闻来源。 |
 
-可选扩展字段缺失或类型不匹配时省略，显式 `null` 仍返回 `null`；主体、关联股票与关联事件不递归展开其他字段。原有基础字段缺失时保留既有空值语义，关联行业或概念无数据时返回空数组。
+可选字段可能省略；显式 `null` 保留为 `null`，关联行业或概念无数据时返回空数组。

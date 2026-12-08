@@ -124,6 +124,65 @@ def test_local_edits_and_unsafe_paths_are_rejected(inputs):
         sync.safe_target(target, "../outside.md")
 
 
+def test_page_scope_preserves_unselected_edits_and_source_hashes(inputs):
+    source, target, config, page = inputs
+    other = page.with_name("notices.mdx")
+    other.write_text(
+        '---\ntitle: 公告\n---\nGET /api/news/notice/list\n\n'
+        '## 请求参数\n无。\n## 字段\nitems\n```bash\ncurl NOTICE\n```\n'
+        '```json\n{"data":{"items":[],"total":0}}\n```\n',
+        encoding="utf-8",
+    )
+    governance_path = source / "apps/docs/api-doc-governance.json"
+    governance = json.loads(governance_path.read_text(encoding="utf-8"))
+    governance["restSingle"] = [other.relative_to(source).as_posix()]
+    governance_path.write_text(json.dumps(governance), encoding="utf-8")
+    config["pages"]["notices"] = ["news", "prices"]
+    config["domains"]["news"] = {"title": "资讯", "intent": "公告"}
+    baseline = sync.synchronize(source, target, config)
+    edited = target / "docs/api/a-share/prices.md"
+    edited.write_text(edited.read_text(encoding="utf-8") + "\n本地既存修正\n", encoding="utf-8")
+    other.write_text(other.read_text(encoding="utf-8").replace("curl NOTICE", "curl UPDATED"), encoding="utf-8")
+    saved = edited.read_bytes()
+    state = sync.synchronize(source, target, config, pages={"notices"})
+    assert edited.read_bytes() == saved
+    assert state["sources"][page.relative_to(source).as_posix()] == baseline["sources"][page.relative_to(source).as_posix()]
+    assert state["outputs"]["docs/api/a-share/prices.md"] == baseline["outputs"]["docs/api/a-share/prices.md"]
+    assert "curl UPDATED" in (target / "docs/api/news/notice-list.md").read_text(encoding="utf-8")
+    sync.synchronize(source, target, config, check=True, pages={"notices"})
+    with pytest.raises(sync.DocumentError, match="local modifications"):
+        sync.synchronize(source, target, config)
+
+
+def test_page_scope_keeps_selected_output_protection(inputs):
+    source, target, config, _ = inputs
+    sync.synchronize(source, target, config)
+    edited = target / "docs/api/a-share/prices.md"
+    edited.write_text("local edits", encoding="utf-8")
+    with pytest.raises(sync.DocumentError, match="local modifications"):
+        sync.synchronize(source, target, config, pages={"prices"})
+
+
+def test_page_scope_adds_a_new_domain_to_navigation(inputs):
+    source, target, config, page = inputs
+    sync.synchronize(source, target, config)
+    other = page.with_name("notices.mdx")
+    other.write_text(
+        '---\ntitle: 公告\n---\nGET /api/news/notice/list\n\n'
+        '## 请求参数\n无。\n## 字段\nitems\n```bash\ncurl NOTICE\n```\n'
+        '```json\n{"data":{"items":[],"total":0}}\n```\n', encoding="utf-8",
+    )
+    governance_path = source / "apps/docs/api-doc-governance.json"
+    governance = json.loads(governance_path.read_text(encoding="utf-8"))
+    governance["restSingle"] = [other.relative_to(source).as_posix()]
+    governance_path.write_text(json.dumps(governance), encoding="utf-8")
+    config["pages"]["notices"] = ["news", "prices"]
+    config["domains"]["news"] = {"title": "资讯", "intent": "公告"}
+    sync.synchronize(source, target, config, pages={"notices"})
+    assert "(news/README.md)" in (target / "docs/api/README.md").read_text(encoding="utf-8")
+    sync.synchronize(source, target, config, check=True, pages={"notices"})
+
+
 def test_rest_compaction_preserves_constraints_and_code():
     example = '```text\n**MCP Tool**：example\n> **info 通用约定**\n```\n'
     text = (

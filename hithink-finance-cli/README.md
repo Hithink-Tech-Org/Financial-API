@@ -145,6 +145,19 @@ hithink-finance data status --format json
 hithink-finance db query --sql "SELECT * FROM v_daily_qfq LIMIT 10" --format json
 ```
 
+### 公告列表、分页与详情
+
+先取得一页公告，再把响应 `data.next_ctime` 的字符串值原样传给下一页；选择 `data.items[].seq` 查询详情。下列第二、三条命令中的尖括号分别替换为本次响应的游标和公告序号。
+
+```bash
+hithink-finance news notice-list --thscode 300033.SZ --limit 3 --format json
+hithink-finance news notice-list --thscode 300033.SZ --ctime '<next_ctime>' --limit 3 --format json
+hithink-finance news notice-detail --seq '<items[].seq>' --format json
+```
+
+`ctime` 始终保留为字符串，包括科学计数法形式；返回空 `items` 时结束翻页。
+完整响应示例和字段说明见公告模块的[个股公告列表](../docs/api/news/news-notice.md#notice-list)与[公告详情与解读](../docs/api/news/news-notice.md#notice-detail)。
+
 ## 输出与错误语义
 
 远端取数命令默认使用用户级本地查询 worker，命令写法保持一致。首次调用按需启动，后续独立命令复用已加载模块和 HTTP 连接，空闲约 120 秒后退出。每次请求重新读取当前配置和凭据，认证切换或退出对后续请求生效。帮助、版本、认证、维护及数据库命令在前台执行。`market history` 和 `market history-batch` 显式使用 `--source remote` 时可复用 worker。

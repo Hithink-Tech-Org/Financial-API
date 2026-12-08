@@ -2,6 +2,7 @@ import { z, type ZodType } from 'zod';
 import {
   newsArticleOutput,
   newsFlashOutput,
+  newsNoticePageOutput,
   newsNoticeOutput,
   newsTopicOutput,
   newsAnomalyOutput,
@@ -2738,6 +2739,50 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     window: 'none',
   },
   {
+    id: 'news.notice-list',
+    command: ['news', 'notice-list'],
+    description: 'Query a page of stock announcements',
+    endpoint: '/api/news/notice/list',
+    method: 'GET',
+    inputSchema: z
+      .object({
+        thscode: z.string().regex(/^[0-9a-z]+\.[a-z]+$/iu),
+        ctime: nonblank.default('0'),
+        limit: z.number().int().min(1).max(100).default(20),
+        classify: nonblank.default('all'),
+      })
+      .strict(),
+    outputSchema: newsNoticePageOutput,
+    options: [
+      {
+        flags: '--thscode <value>',
+        description: 'single complete thscode, for example 300033.SZ',
+        type: 'string',
+        required: true,
+      },
+      {
+        flags: '--ctime <value>',
+        description: 'opaque paging cursor from next_ctime; first page 0',
+        type: 'string',
+        defaultValue: '0',
+      },
+      {
+        flags: '--limit <value>',
+        description: 'page rows (1-100)',
+        type: 'integer',
+        defaultValue: 20,
+      },
+      {
+        flags: '--classify <value>',
+        description: 'announcement classification; all covers every classification',
+        type: 'string',
+        defaultValue: 'all',
+      },
+    ],
+    paging: 'offset',
+    window: 'none',
+  },
+  {
     id: 'news.notice-detail',
     command: ['news', 'notice-detail'],
     description: 'Query announcement detail and interpretation',
@@ -2748,7 +2793,7 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     options: [
       {
         flags: '--seq <value>',
-        description: 'opaque announcement identifier',
+        description: 'announcement seq taken from notice-list items[].seq',
         type: 'string',
         required: true,
       },
@@ -2764,7 +2809,6 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     method: 'GET',
     inputSchema: z
       .object({
-        tabId: safeIntegerInput,
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(10).default(10),
         importantOnly: z.boolean().default(false),
@@ -2773,26 +2817,19 @@ const baseRemoteCapabilities: readonly RemoteCapabilityDescriptor[] = [
     outputSchema: newsTopicOutput,
     options: [
       {
-        flags: '--tab-id <value>',
-        description: 'topic tab identifier',
-        type: 'integer',
-        required: true,
-        queryName: 'tab_id',
-      },
-      {
         flags: '--cursor <value>',
         description: 'opaque next_cursor from previous response',
         type: 'string',
       },
       {
         flags: '--limit <value>',
-        description: 'page rows (1-10)',
+        description: 'normal rows (1-10); pinned topics are returned in addition',
         type: 'integer',
         defaultValue: 10,
       },
       {
         flags: '--important-only <value>',
-        description: 'only important topics',
+        description: 'only important topics; normal rows only, pinned topics still returned',
         type: 'boolean',
         defaultValue: false,
         queryName: 'important_only',

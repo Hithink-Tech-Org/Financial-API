@@ -179,21 +179,28 @@ const domainConfigs = {
   },
   news: {
     description:
-      '通过 hithink-finance CLI 查询资讯详情、快讯、公告解读、热门专题、日期范围异动解读和个股分时新闻。',
+      '通过 hithink-finance CLI 查询资讯详情、快讯、公告列表与公告解读、热门专题、日期范围异动解读和个股分时新闻。',
     identity: '资讯查询入口。保留正文 HTML、链接、字符串标识、空值与原有顺序。',
     decisions: [
-      ['已知资讯标识的正文', '`news article-detail --client-type WEB --encoded-seq <id>`'],
-      ['栏目快讯', '`news flash-list --tag-id <id> --seq 0`'],
-      ['刷新快讯', '`news flash-refresh --tag-id <id> --seq <seq> --create-time-ms <ms>`'],
-      ['公告详情与结构化解读', '`news notice-detail --seq <id>`'],
-      ['热门深度专题', '`news topic-hot-list --tab-id <id>`'],
+      [
+        '已知资讯标识的正文',
+        '`news article-detail --client-type WEB --encoded-seq <id>`，`<id>` 取 `encoded_url` 末段去掉 `.shtml`',
+      ],
+      ['栏目快讯', '`news flash-list --tag-id 21103 --seq 0`'],
+      [
+        '刷新快讯',
+        '`news flash-refresh --tag-id 21103 --seq <seq> --create-time-ms <ms>`，取同一条最新已知记录',
+      ],
+      ['个股公告列表', '`news notice-list --thscode 300033.SZ --ctime 0`'],
+      ['公告详情与结构化解读', '`news notice-detail --seq <seq-from-notice-list>`'],
+      ['热门深度专题', '`news topic-hot-list`'],
       ['日期范围异动解读', '`news anomaly-analysis --begin-date <date> --end-date <date>`'],
       ['个股分时新闻', '`news stock-timeline-list --thscode 300033.SZ --offset first`'],
     ],
     boundaries: [
-      '栏目与内容标识由调用方按接口提供；内容链接不保证能转换为资讯详情标识。',
-      '快讯只承诺单次查询，分页与刷新边界以接口说明为准；seq 必须使用字符串以保留长整数精度。',
-      '公告查询提供已有结构化解读；公告正文、PDF 与附件超出当前范围。',
+      '资讯详情的 `encoded_seq` 取快讯 `encoded_url` 的末段，去掉 `.shtml` 后传入。',
+      '快讯翻历史使用上一页末条 seq，空 items 时结束；seq 使用字符串。',
+      '公告详情使用公告列表的 items[].seq；公告原文通过列表中的 pc_url 打开。',
     ],
   },
   ipo: {
@@ -742,7 +749,7 @@ function windowText(window, id) {
     return '所有代码共享 period 以及最近 N 期或起止区间；两种模式互斥。';
   }
   if (id === 'news.anomaly-analysis')
-    return '原起止日期传给服务；按标的最多 365 天、全量最多 30 天由服务截取，以 was_truncated 判断。四个时间字段单位待核实，保持原值；成功空列表不能区分真实无数据与上游降级。';
+    return '按开始日期与结束日期查询异动解读，建议每次查询 1 至 3 天。指定 --thscode 可查询单只个股，使用完整同花顺代码。结果中的时间字段为 Unix 毫秒时间戳。';
   if (['special.limit-up-statistics', 'special.dragon-tiger-stock-institution'].includes(id))
     return '查询最近一年内的交易日；省略日期由服务解析最近可用交易日。';
   if (id === 'market.calendar')
@@ -758,11 +765,13 @@ function windowText(window, id) {
 
 function pagingText(paging, pagingEnd, id) {
   if (id === 'news.topic-hot-list')
-    return '首屏省略 --cursor；后续原样回传 next_cursor，以 has_more=false 判断结束，每次命令只请求一页。';
+    return '首屏省略 --cursor；后续原样回传 next_cursor，以 has_more=false 判断结束。--limit 控制普通条目数量，首屏的置顶条目另外返回；--important-only true 筛选重要的普通条目，置顶条目仍返回。';
   if (id === 'news.stock-timeline-list')
-    return '首屏 --offset first，后续原样回传响应 offset，以 has_more=false 判断结束；--size 可省略。每次命令只请求一页。';
+    return '首屏使用 --offset first，后续原样回传响应 offset，以 has_more=false 判断结束。--size 设置每页条数，范围 1 至 100；跨页汇总时按 items[].id 去重。';
+  if (id === 'news.notice-list')
+    return '首屏使用 --ctime 0；后续把响应的 next_ctime 作为字符串原样回传，包括科学计数法形式，返回空 items 时结束。把 items[].seq 传给 news notice-detail 查询详情。';
   if (id === 'news.flash-list' || id === 'news.flash-refresh')
-    return 'seq 使用十进制字符串；首屏列表传 0，后续传调用方指定序号。当前只承诺单次查询，不推导 total、has_more 或刷新边界。刷新 create_time_ms 必须能整除 1000。';
+    return 'seq 使用十进制字符串；列表首屏传 0，翻历史使用上一页末条 seq，空 items 时结束。刷新使用同一条已知记录的 seq 与 create_time_ms；create_time_ms 为能整除 1000 的毫秒值。';
   if (id === 'ipo.hk-applications')
     return '使用 `--page` 逐页查询，页码从 1 开始；分页状态以响应 pagination.has_next 为准。';
   if (

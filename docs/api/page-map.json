@@ -11,15 +11,6 @@
       "section_anchor": ""
     },
     {
-      "page": "news-notice-detail",
-      "page_title": "公告详情与解读",
-      "domain": "news",
-      "title": "公告详情与解读",
-      "id": "GET /api/news/notice/detail",
-      "output": "docs/api/news/notice-detail.md",
-      "section_anchor": ""
-    },
-    {
       "page": "news-topics",
       "page_title": "热门深度专题",
       "domain": "news",
@@ -47,21 +38,66 @@
       "section_anchor": ""
     },
     {
-      "page": "calendar",
-      "page_title": "交易日历",
-      "domain": "meta",
-      "title": "交易日历",
-      "id": "GET /api/a-share/calendar/trading-days",
-      "output": "docs/api/a-share/calendar-trading-days.md",
-      "section_anchor": ""
-    },
-    {
       "page": "news-events",
       "page_title": "资讯事件库",
       "domain": "news",
       "title": "资讯事件库",
       "id": "GET /api/news/events/search",
       "output": "docs/api/news/events-search.md",
+      "section_anchor": ""
+    },
+    {
+      "page": "financial-indicators",
+      "page_title": "财务指标数据",
+      "domain": "a-share",
+      "title": "财务指标数据",
+      "id": "GET /api/a-share/financials/indicators",
+      "output": "docs/api/a-share/financials-indicators.md",
+      "section_anchor": ""
+    },
+    {
+      "page": "news-flash",
+      "page_title": "快讯",
+      "domain": "news",
+      "title": "快讯列表",
+      "id": "GET /api/news/flash/list",
+      "output": "docs/api/news/news-flash.md",
+      "section_anchor": "flash-list"
+    },
+    {
+      "page": "news-flash",
+      "page_title": "快讯",
+      "domain": "news",
+      "title": "快讯刷新",
+      "id": "GET /api/news/flash/refresh",
+      "output": "docs/api/news/news-flash.md",
+      "section_anchor": "flash-refresh"
+    },
+    {
+      "page": "news-notice",
+      "page_title": "公告",
+      "domain": "news",
+      "title": "个股公告列表",
+      "id": "GET /api/news/notice/list",
+      "output": "docs/api/news/news-notice.md",
+      "section_anchor": "notice-list"
+    },
+    {
+      "page": "news-notice",
+      "page_title": "公告",
+      "domain": "news",
+      "title": "公告详情与解读",
+      "id": "GET /api/news/notice/detail",
+      "output": "docs/api/news/news-notice.md",
+      "section_anchor": "notice-detail"
+    },
+    {
+      "page": "calendar",
+      "page_title": "交易日历",
+      "domain": "meta",
+      "title": "交易日历",
+      "id": "GET /api/a-share/calendar/trading-days",
+      "output": "docs/api/a-share/calendar-trading-days.md",
       "section_anchor": ""
     },
     {
@@ -80,15 +116,6 @@
       "title": "龙虎榜数据",
       "id": "GET /api/a-share/special-data/dragon-tiger-list",
       "output": "docs/api/a-share/special-data-dragon-tiger-list.md",
-      "section_anchor": ""
-    },
-    {
-      "page": "financial-indicators",
-      "page_title": "财务指标数据",
-      "domain": "a-share",
-      "title": "财务指标数据",
-      "id": "GET /api/a-share/financials/indicators",
-      "output": "docs/api/a-share/financials-indicators.md",
       "section_anchor": ""
     },
     {
@@ -324,24 +351,6 @@
       "id": "GET /api/a-share-index/capital-flow/intraday",
       "output": "docs/api/index/capital-flow-intraday.md",
       "section_anchor": ""
-    },
-    {
-      "page": "news-flash",
-      "page_title": "快讯",
-      "domain": "news",
-      "title": "快讯列表",
-      "id": "GET /api/news/flash/list",
-      "output": "docs/api/news/news-flash.md",
-      "section_anchor": "flash-list"
-    },
-    {
-      "page": "news-flash",
-      "page_title": "快讯",
-      "domain": "news",
-      "title": "快讯刷新",
-      "id": "GET /api/news/flash/refresh",
-      "output": "docs/api/news/news-flash.md",
-      "section_anchor": "flash-refresh"
     },
     {
       "page": "a-share-index",

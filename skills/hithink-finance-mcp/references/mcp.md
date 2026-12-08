@@ -4,7 +4,7 @@
 
 按[业务域路由](mcp/README.md)读取目标工具的本地能力快照，再以当前连接的工具名和 schema 核对调用参数。
 
-港股新股和资讯通过 REST API 查询。[港股新股](https://fuyao.aicubes.cn/docs/api-reference/hk-share-ipo/) · [资讯快讯](https://fuyao.aicubes.cn/docs/api-reference/news-flash/)
+港股新股和资讯通过 REST API 查询。资讯域不提供 MCP 工具，请使用 REST、CLI 或 Python。[港股新股](https://fuyao.aicubes.cn/docs/api-reference/hk-share-ipo/) · [资讯快讯](https://fuyao.aicubes.cn/docs/api-reference/news-flash/)
 
 ## 公开 MCP 服务
 

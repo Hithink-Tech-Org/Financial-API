@@ -10,24 +10,23 @@
 
 ```bash
 hithink-finance schema news.topic-hot-list --format json
-hithink-finance news topic-hot-list --tab-id <value> --format json
+hithink-finance news topic-hot-list --format json
 ```
 
 ## 参数选择策略
 
-| 参数                       | 必填 | 说明                                                                        |
-| -------------------------- | ---- | --------------------------------------------------------------------------- |
-| `--tab-id <value>`         | 是   | topic tab identifier；上游参数: tab_id                                      |
-| `--cursor <value>`         | 否   | opaque next_cursor from previous response                                   |
-| `--limit <value>`          | 否   | page rows (1-10)；默认: 10                                                  |
-| `--important-only <value>` | 否   | only important topics；默认: false；上游参数: important_only                |
-| `--output <path>`          | 否   | write the response or data rows to a file                                   |
-| `--file-format <format>`   | 否   | output file format (requires --output)；可选: json, ndjson, csv；默认: json |
+| 参数                       | 必填 | 说明                                                                                                         |
+| -------------------------- | ---- | ------------------------------------------------------------------------------------------------------------ |
+| `--cursor <value>`         | 否   | opaque next_cursor from previous response                                                                    |
+| `--limit <value>`          | 否   | normal rows (1-10); pinned topics are returned in addition；默认: 10                                         |
+| `--important-only <value>` | 否   | only important topics; normal rows only, pinned topics still returned；默认: false；上游参数: important_only |
+| `--output <path>`          | 否   | write the response or data rows to a file                                                                    |
+| `--file-format <format>`   | 否   | output file format (requires --output)；可选: json, ndjson, csv；默认: json                                  |
 
 ## 窗口与分页
 
 - 无额外时间窗口限制，仍按命令参数和上游返回为准。
-- 首屏省略 --cursor；后续原样回传 next_cursor，以 has_more=false 判断结束，每次命令只请求一页。
+- 首屏省略 --cursor；后续原样回传 next_cursor，以 has_more=false 判断结束。--limit 控制普通条目数量，首屏的置顶条目另外返回；--important-only true 筛选重要的普通条目，置顶条目仍返回。
 
 ## 常见错误
 

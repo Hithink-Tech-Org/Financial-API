@@ -26,7 +26,7 @@ hithink-finance news flash-refresh --tag-id <value> --seq <value> --create-time-
 ## 窗口与分页
 
 - 无额外时间窗口限制，仍按命令参数和上游返回为准。
-- seq 使用十进制字符串；首屏列表传 0，后续传调用方指定序号。当前只承诺单次查询，不推导 total、has_more 或刷新边界。刷新 create_time_ms 必须能整除 1000。
+- seq 使用十进制字符串；列表首屏传 0，翻历史使用上一页末条 seq，空 items 时结束。刷新使用同一条已知记录的 seq 与 create_time_ms；create_time_ms 为能整除 1000 的毫秒值。
 
 ## 常见错误
 

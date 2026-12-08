@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -38,7 +38,7 @@ test('direct Node entry finds npm from its installation and ignores an unrelated
   await writeFile(binary, 'node fixture');
   await writeFile(npm, 'npm fixture');
   vi.stubEnv('PATH', root);
-  expect(resolveNpmCli(binary, undefined)).toBe(npm);
+  expect(resolveNpmCli(binary, undefined)).toBe(await realpath(npm));
 });
 
 test('packs with npm when a parent pnpm script sets npm_execpath to pnpm.cjs', async () => {
