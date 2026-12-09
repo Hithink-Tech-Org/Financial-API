@@ -95,9 +95,23 @@ def test_upstream_api_contract_has_one_canonical_source_and_skill_mirror() -> No
         for path in mirror_root.rglob("*.md")
     }
     assert canonical_files.keys() == mirrored_files.keys()
+
+    def link_identity(document: Path) -> str:
+        def replace(match: re.Match) -> str:
+            filename, separator, fragment = match[1].partition("#")
+            target = (document.parent / filename).resolve()
+            if target.is_relative_to(mirror_root.resolve()):
+                target = canonical_root / target.relative_to(mirror_root.resolve())
+            return f"]({target.as_posix()}{separator}{fragment})"
+
+        return re.sub(
+            r"\]\((?!https?://|#)([^)]+)\)",
+            replace,
+            document.read_text(encoding="utf-8"),
+        )
+
     assert all(
-        canonical_files[name].read_text(encoding="utf-8")
-        == mirrored_files[name].read_text(encoding="utf-8")
+        link_identity(canonical_files[name]) == link_identity(mirrored_files[name])
         for name in canonical_files
     )
 

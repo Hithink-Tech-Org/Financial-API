@@ -24,6 +24,7 @@ hithink-finance --version
 
 安装成功后核对可执行命令、版本和运行时。`EACCES`、PATH、registry 或 `E404` 问题按原始错误定位；不要用目录存在、源码安装或打包成功代替正式包安装验证。旧版本需要升级时，先确认 registry 中有目标版本，再按用户授权更新。
 
+<a id="cli-first-login"></a>
 ## 3. 首次登录：默认推荐 OAuth
 
 先读取本地状态：

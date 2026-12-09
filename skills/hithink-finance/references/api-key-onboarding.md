@@ -1,73 +1,43 @@
-# 首次登录、API Key 创建与持久配置
+# 首次连接与凭据恢复
 
-本页用于 REST API 与 API Key 调用方的凭据创建、复用、持久配置和验证。具备浏览器与本地环境操作能力的 Agent 可完成配置，用户也可自行操作后通过安全输入交接。
+用于用户提出实际取数任务，而当前调用方式尚未连接或凭据已确认失效的情况。保留原问题、标的与时间范围，授权完成后直接接着查。纯文档问题直接查契约。网络异常、参数错误及单项权限不足按各自原因处理，以免误触发登录或重复签发。
 
-## 推荐路径
+## 已连接时直接取数
 
-1. **先复用本地凭据**：检查用户级 `HITHINK_FINANCE_API_KEY`、用户级 `credentials.env`。已有 Key 通过最小真实请求时直接结束，不创建重复 Key。
-2. **打开正确入口**：使用 <https://fuyao.aicubes.cn/admin/>。必须保留末尾 `/`；不带末尾 `/` 的管理页当前会从 HTTPS 重定向到 HTTP，导致扫码后的登录态无法保存。
-3. **只让用户完成扫码**：使用用户设备上的可见本地浏览器。未登录时进入 <https://fuyao.aicubes.cn/login/>，切换到“同花顺APP / 扫一扫登录”。确认窗口实际可见后再提示用户扫码。登录成功后返回 HTTPS 管理页。
-4. **复用或签发 Key**：管理页“已创建 API Key”表格包含“别名 / API Key / 操作”，已有项可“查看”或“删除”。优先查看并复用已有 Key；确需新建时点击“创建 API Key”，在“获取 API Key”对话框填写最长 64 字符的“别名”，再点击“签发 API Key”。
-5. **交给 Agent 配置**：Agent 可读取页面中的 Key、使用复制粘贴、浏览器内存、stdin、临时进程环境或其他当前工具支持的方式完成配置。用户也可以直接把 Key 提供给 Agent 上下文；Agent 接收后不复述，并提示聊天平台可能保留消息记录。
-6. **写入持久来源**：至少建立一个跨会话持久来源，并让当前任务立即可用。推荐同时配置用户级 `HITHINK_FINANCE_API_KEY` 和用户级 `credentials.env`；当前请求使用同一来源，支持 Secret 的客户端按其机制配置。
-7. **分层验收**：确认持久来源存在且非空；最后执行一个有界真实请求，检查 HTTP 与 JSON 业务信封 `code=0` 及实际数据。
+按主文件的顺序查找 API Key，或对已安装且覆盖当前需求的 CLI 执行 `hithink-finance auth status --format json`。只检查连接状态，不展示凭据内容。用本次任务的首个有界请求验证已有连接。若业务码提示未认证或 Key 失效，先核对当前凭据来源和接口权限，再决定是否重新授权。单项能力未授权时优先查看对应接口的公开范围。
 
-## 跨平台持久配置
+## 需要连接时只问一次
 
-| 平台 | 推荐持久来源 | 用户级凭据文件 | 注意事项 |
-| --- | --- | --- | --- |
-| Windows | User scope 的 `HITHINK_FINANCE_API_KEY` | `%APPDATA%\hithink-finance\credentials.env` | 设置 User scope 后，当前已运行的 Agent 不会自动继承；本次任务应同时注入自己的子进程，不要求用户重启 |
-| macOS | 用户 Shell 环境或客户端 Secret | `~/Library/Application Support/hithink-finance/credentials.env` | 默认 zsh 可写入 `~/.zshenv`；GUI 客户端不继承 Shell 时使用其 Secret，或由 Agent 直接读取用户级文件 |
-| Linux | 用户 Shell 环境、`environment.d` 或客户端 Secret | `${XDG_CONFIG_HOME:-~/.config}/hithink-finance/credentials.env` | 根据桌面与 Shell 选择持久机制；不要写系统级 `/etc/environment` 或要求 sudo |
+先判断宿主能用哪条路径，再确认用户是否愿意连接。用户已明确委托相应操作时可直接开始。OAuth 可问「要我打开授权页吗？你确认授权后，我接着查刚才的基金。」REST 宿主具备安全交接时，可一次讲明授权范围并询问「要我打开连接页面吗？你登录后，我会复用已有授权，必要时为这个助手创建并保存一个访问凭据，然后接着查。」只有确认页面提供扫码时才承诺扫码。已有登录态时直接继续授权流程。
 
-`credentials.env` 只写一行 `HITHINK_FINANCE_API_KEY=...`，不放在项目目录。Unix 目录建议 `0700`、文件 `0600`；Windows 限制为当前用户可读写。更新时优先使用同目录临时文件加原子替换。
+### 已装 CLI 且命令覆盖当前任务时优先走 OAuth
 
-## 隐藏输入与持久配置示例
-
-需要自行配置当前用户的持久环境变量时，按当前平台使用隐藏输入。Windows PowerShell：
-
-```powershell
-$secureKey = Read-Host 'API Key' -AsSecureString
-$key = [System.Net.NetworkCredential]::new('', $secureKey).Password
-[Environment]::SetEnvironmentVariable('HITHINK_FINANCE_API_KEY', $key, 'User')
-$env:HITHINK_FINANCE_API_KEY = $key
-Remove-Variable key, secureKey
-```
-
-macOS 默认 zsh：
-
-```zsh
-read -s 'HITHINK_FINANCE_API_KEY?API Key: '; echo
-export HITHINK_FINANCE_API_KEY
-printf '\nexport HITHINK_FINANCE_API_KEY=%q\n' "$HITHINK_FINANCE_API_KEY" >> ~/.zshenv
-chmod 600 ~/.zshenv
-```
-
-Linux Bash：
+按[官方 CLI 首次接入](cli.md#cli-first-login)执行。宿主具备可见浏览器时启动：
 
 ```bash
-read -rsp 'API Key: ' HITHINK_FINANCE_API_KEY; echo
-export HITHINK_FINANCE_API_KEY
-printf '\nexport HITHINK_FINANCE_API_KEY=%q\n' "$HITHINK_FINANCE_API_KEY" >> ~/.bashrc
-chmod 600 ~/.bashrc
+hithink-finance auth login --method oauth --background --no-browser
 ```
 
-## 必要避坑
+将这次生成的授权 URL 打开在用户可见的宿主浏览器中。宿主内浏览器不可用或无法完成回调时，用同设备的系统浏览器。提供页面上实际可用的登录方式，由用户完成扫码、登录或授权。只在页面实际显示二维码时提示扫码。轮询 `auth status`，在回调完成后用同一 CLI 做真实查询；超时或用户退出后停止轮询，保留原任务，用户回来时检查状态再决定是否发起新的登录。授权 URL 限本次登录使用。
 
-- **管理页尾斜杠**：始终使用 <https://fuyao.aicubes.cn/admin/>，并在扫码前后确认地址栏仍为 HTTPS。
-- **窗口必须真实可见**：自动化工具返回“已打开”不等于用户能看到窗口。提示扫码前确认会话仍在运行、窗口未最小化且已显示二维码。
-- **复制不一定进入系统剪贴板**：隔离浏览器可能使用自己的剪贴板。复制后无法读取时，改用浏览器上下文读取、用户直接提供 Key 或其他可用通道，不要重复签发 Key。
-- **创建和配置是两层成功**：管理页出现新别名只证明签发完成；持久来源读回和真实请求通过后才算配置完成。
-- **核验实际请求**：从已保存来源读取 Key，执行有界 HTTP 请求并检查业务结果；环境变量或文件存在不能代替服务端验权。
-- **避免不必要的重复扫码**：登录态异常先检查 HTTP 降级、浏览器窗口、第三方 Cookie 和登录 iframe 是否来自 `https://upass.aicubes.cn/login`。
+CLI 自行保存连接，助手无需签发或读取 API Key。CLI 登录只覆盖其支持的调用。实际需求仍需 REST 或显式要求 API Key 时，走下方管理页流程。尚未安装 CLI 时，可直接用管理页流程。
 
-## 凭据边界
+### 需要 API Key 时在可见浏览器完成登录与配置
 
-为了减少用户操作，API Key 可以由用户主动提供给 Agent 上下文，也可以由浏览器操作结果交给 Agent。Agent 应说明聊天平台可能保留上下文，并遵循以下边界：
+1. 打开 [API Key 管理页](https://fuyao.aicubes.cn/admin/)。保留 URL 尾部斜杠、HTTPS 和官方域名。优先打开宿主内可见浏览器，无法使用时打开系统浏览器。若宿主无法打开页面，提供官方管理页链接。
+2. 用户未登录时跟随官方页面进入登录，选择页面提供的“同花顺 APP / 扫一扫登录”。确认二维码可见后，说明「用手机上的同花顺 APP 扫一下页面二维码。我会接着处理连接，完成后继续查刚才的问题。」用户完成登录后返回同一个 HTTPS 管理页。浏览器需要交还控制权时，先走宿主的接管机制。
+3. 已有适用于当前任务的 Key 时优先复用。确需签发且用户已授权代办时，在管理页创建可识别的别名，例如「Codex 金融数据」，并按页面提示签发。重试前先检查同名 Key 或上次操作是否已完成。托管环境或页面只允许用户操作时，让用户完成对应按钮。只有安全交接有可行路径时才开始签发。
+4. 仅在宿主具备安全交接能力时，由助手将凭据从管理页交给宿主的 Secret 或写入单一用户级凭据源。安全交接须能让明文留在可信本地流程中。若只能通过普通消息、可见工具输出或远程剪贴板回传，改由用户一次性将 Key 保存到宿主的安全输入或下方本地凭据文件。浏览器可见与可安全交接分别判断。需要系统权限时按宿主机制请求。
+5. 从刚保存的来源发起一个有界真实请求，确认 HTTP 成功、业务码为 0 且返回目标数据，再继续回答原问题。如果只完成了扫码或签发，说明还差哪一步。用户取消时保留原任务，停止等待。
 
-- 不复述或展示收到的 Key。
-- 不把 Key 写入代码、README、Issue、日志、测试产物、项目配置或 Git。
-- 不把 Key 放进命令行参数；优先使用 stdin、进程环境、用户级凭据文件、系统凭据库或客户端 Secret。
-- 配置和验证完成后清理临时变量、临时文件和剪贴板中的 Key；持久来源按用户要求保留。
+## 单一持久来源
 
-最终只报告使用的持久来源、真实请求是否通过，以及仍需用户处理的唯一动作。
+优先沿用宿主已有且可由调用进程读取的 Secret。支持本地文件的宿主可用用户级 `credentials.env`；渲染页面和工作区均无需保存凭据。用户需要只在本次会话使用时，用宿主提供的临时 Secret 或安全输入。
+
+| 平台 | 用户级凭据文件 |
+| --- | --- |
+| Windows | `%APPDATA%\hithink-finance\credentials.env` |
+| macOS | `~/Library/Application Support/hithink-finance/credentials.env` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/hithink-finance/credentials.env` |
+
+文件包含一行 `HITHINK_FINANCE_API_KEY=<Key>`。本地持久化时使用用户私有权限，Unix 下目录权限建议 `0700`、文件 `0600`。客户端或浏览器与执行环境隔离时，使用宿主的 Secret 机制。配置成功的判断依据是实际业务查询通过。

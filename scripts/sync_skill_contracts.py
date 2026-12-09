@@ -189,20 +189,37 @@ def markdown_files(root: Path) -> dict[str, Path]:
     }
 
 
+def api_document_content(source: Path, destination: Path) -> str:
+    def replace(match: re.Match) -> str:
+        filename, separator, fragment = match[1].partition("#")
+        target = (source.parent / filename).resolve()
+        if target.is_relative_to(API_SOURCE.resolve()):
+            target = API_DETAIL_TARGET / target.relative_to(API_SOURCE.resolve())
+        elif not target.is_relative_to(REFERENCES.parent.resolve()):
+            return match[0]
+        relative = Path(os.path.relpath(target, destination.parent)).as_posix()
+        return f"]({relative}{separator}{fragment})"
+
+    return re.sub(
+        r"\]\((?!https?://|#)([^)]+)\)",
+        replace,
+        source.read_text(encoding="utf-8"),
+    )
+
+
 def api_entry_content() -> str:
-    content = (API_SOURCE / "README.md").read_text(encoding="utf-8")
+    content = api_document_content(API_SOURCE / "README.md", API_ENTRY_TARGET)
     content = "\n".join(
         line
         for line in content.splitlines()
         if "llms-full" not in line and "llms.txt" not in line
     ).replace("本目录是", "本 Skill 内置契约是")
-    content = re.sub(r"\]\((?!https?://|#)([^)]+)\)", r"](api/\1)", content)
     return content.rstrip() + "\n"
 
 
 def api_grouped_content() -> dict[str, str]:
     return {
-        name: source.read_text(encoding="utf-8")
+        name: api_document_content(source, API_DETAIL_TARGET / name)
         for name, source in markdown_files(API_SOURCE).items()
     }
 

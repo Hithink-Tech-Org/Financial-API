@@ -1,4 +1,4 @@
 interface:
   display_name: "同花顺金融数据服务"
-  short_description: "为个股、财报、估值、板块、基金与量化研究选取数据接口，提供参数契约和 CLI 首次接入指引"
-  default_prompt: "使用 $hithink-finance 根据本次金融研究或取数需求选择 REST API，核对参数与返回字段，并按需获取数据或给出调用示例。"
+  short_description: "做收盘复盘、比较基金表现、跟踪期货价格，也可查询接口与接入方式"
+  default_prompt: "使用 $hithink-finance 帮我给晨会写一段最近一个交易日的 A 股复盘，挑出最值得讲的变化。"
