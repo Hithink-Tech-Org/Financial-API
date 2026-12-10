@@ -80,7 +80,7 @@
 | 把金融数据接入应用或服务 | [REST API](#rest-api) |
 | 在 Python、Notebook 或 DuckDB 中研究数据 | [Python](#python) |
 | 给 Agent 增加 REST API 或 MCP 的使用指引 | [Agent Skills](#agent-skills) |
-| 在 Agent 中查询场外基金持仓与申赎交易 | [ThsFund-Skill（爱基金官方交易 Skill）](https://github.com/Hithink-Tech-Org/ThsFund-Skill) |
+| 在 Agent 中查询场外基金持仓与申赎交易 | [ThsFund-Skill（爱基金官方交易 Skill）](https://github.com/Hithink-Tech-Org/ThsFund-Skill) · [3 套联动实战案例（持仓体检/避开7天赎回费/纪律定投）](https://github.com/Hithink-Tech-Org/ThsFund-Skill/tree/main/examples) |
 | 在 DeepSeek Harness 中取数、看图和制作看板 | [DeepSeek Harness 插件](#deepseek-harness-插件) |
 | 打开客户端直接体验金融数据与分析 | [同花顺AI客户端](#同花顺ai客户端) |
 
