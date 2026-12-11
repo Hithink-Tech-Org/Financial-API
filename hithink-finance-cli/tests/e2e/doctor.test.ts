@@ -45,7 +45,7 @@ test('doctor reports actionable local diagnostics without exposing credentials',
         authentication: { configured: false, source: 'oauth' },
         data_lock: { present: true, pid: process.pid, command: 'data.sync' },
         duckdb: { available: true },
-        skills: { skill_count: 14, targets_verified: false, target_status: 'not-verified' },
+        skills: { skill_count: 1, targets_verified: false, target_status: 'not-verified' },
       },
     });
   } finally {

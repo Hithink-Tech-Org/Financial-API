@@ -42,7 +42,7 @@ test('local command schemas expose required CLI options', async () => {
     ['db.query', ['--sql <sql>']],
     ['market.panel', ['--start <date>', '--end <date>', '--output <path>']],
     ['market.adjustment-factors', ['--thscode <code>']],
-    ['skills.sync', ['--agent <name>', '--directory <absolute-path>', '--copy', '--repair']],
+    ['skills.sync', ['--agent <name>', '--directory <absolute-path>', '--repair']],
     ['skills.remove', ['--agent <name>']],
   ]);
 

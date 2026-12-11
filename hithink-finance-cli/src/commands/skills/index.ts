@@ -46,12 +46,12 @@ export function registerSkillsCommands(
     .description(
       localizeText(
         context.language,
-        'Manage bundled Skills for supported Agents; install and upgrades sync saved targets',
+        'Manage the bundled CLI Skill; upgrades update default and explicitly bound targets',
       ),
     )
     .addHelpText(
       'after',
-      '\nDefault sync detects installed Agents and shares one linked content copy. Use `skills status` to inspect targets.',
+      '\nDefault sync links ~/.agents/skills and ~/.workbuddy/skills plus saved bindings. Use `skills status` to inspect targets.',
     );
 
   // ========== skills status ==========
@@ -77,71 +77,55 @@ export function registerSkillsCommands(
   // ========== skills sync ==========
   skills
     .command('sync')
-    .description('Sync saved targets; --agent appends a target, and --agent auto enables detection')
+    .description('Link default and saved targets; --agent binds an additional target')
     .option('--repair', 'Repair a missing or damaged CLI-managed link or copy')
-    .option(
-      '--agent <name>',
-      `Append a target (${supportedSkillAgents.join(', ')}) or use auto`,
-      collect,
-      [],
-    )
+    .option('--agent <name>', `Bind a target (${supportedSkillAgents.join(', ')})`, collect, [])
     .option(
       '--directory <absolute-path>',
       'Use an explicit Agent Skills root; requires one named --agent',
     )
-    .option(
-      '--copy',
-      'Use a managed copy instead of a directory link; persists for the named target',
-    )
     .addHelpText(
       'after',
-      '\nExamples:\n  hithink-finance skills sync --agent claude-code\n  hithink-finance skills sync --agent dsh\n  hithink-finance skills sync --agent auto\n  hithink-finance skills sync --agent cursor --directory <absolute-path> --copy',
+      '\nExamples:\n  hithink-finance skills sync --agent claude-code\n  hithink-finance skills sync --agent dsh\n  hithink-finance skills sync --agent cursor --directory <absolute-path>',
     )
-    .action(
-      async (options: {
-        repair?: boolean;
-        agent: string[];
-        directory?: string;
-        copy?: boolean;
-      }) => {
-        const syncOptions = parseSyncOptions(options);
-        // 同步 Skill 文件到各 Agent 的发现目录
-        const result = await syncSkills(packageRoot, context.signal, {
-          ...syncOptions,
-          reactivate: process.env.HITHINK_FINANCE_SKILLS_INSTALL !== '1',
+    .action(async (options: { repair?: boolean; agent: string[]; directory?: string }) => {
+      const syncOptions = parseSyncOptions(options);
+      // 同步 Skill 文件到各 Agent 的发现目录
+      const result = await syncSkills(packageRoot, context.signal, {
+        ...syncOptions,
+        reactivate: process.env.HITHINK_FINANCE_SKILLS_INSTALL !== '1',
+      });
+      // 如果部分 Agent 同步失败，抛出可重试的错误
+      if (result.code !== 0)
+        throw new CliError({
+          code: 'SKILLS_SYNC_PARTIAL',
+          category: 'internal',
+          message: 'One or more Agent Skill targets failed to synchronize.',
+          hint: 'Run `hithink-finance skills sync --repair` after checking Agent installations.',
+          retryable: true,
+          exitCode: 6,
         });
-        // 如果部分 Agent 同步失败，抛出可重试的错误
-        if (result.code !== 0)
-          throw new CliError({
-            code: 'SKILLS_SYNC_PARTIAL',
-            category: 'internal',
-            message: 'One or more Agent Skill targets failed to synchronize.',
-            hint: 'Run `hithink-finance skills sync --repair` after checking Agent installations.',
-            retryable: true,
-            exitCode: 6,
-          });
-        await renderResult(
-          successEnvelope(
-            'skills.sync',
-            {
-              synchronized: true,
-              mode: options.repair === true ? 'repair' : 'sync',
-              targetsVerified: result.targets.length > 0,
-              targets: result.targets,
-              backupCount: result.backupCount,
-            },
-            { requestId: context.requestId },
-          ),
-          context,
-        );
-      },
-    );
+      await renderResult(
+        successEnvelope(
+          'skills.sync',
+          {
+            synchronized: true,
+            mode: options.repair === true ? 'repair' : 'sync',
+            targetsVerified: result.targets.length > 0,
+            targets: result.targets,
+            backupCount: result.backupCount,
+          },
+          { requestId: context.requestId },
+        ),
+        context,
+      );
+    });
 
   // ========== skills remove ==========
   skills
     .command('remove')
     .description(
-      'Remove CLI-managed Skills; --agent removes one target and excludes it from auto detection',
+      'Remove CLI-managed Skill links; --agent unbinds one target and prevents automatic restoration',
     )
     .option('--agent <name>', `Remove one target (${supportedSkillAgents.join(', ')})`, collect, [])
     .addHelpText(
@@ -196,35 +180,10 @@ function parseNamedAgents(values: string[]): SkillAgent[] {
   return [...new Set(values)] as SkillAgent[];
 }
 
-function parseSyncOptions(options: { agent: string[]; directory?: string; copy?: boolean }): {
+function parseSyncOptions(options: { agent: string[]; directory?: string }): {
   agents?: SkillAgent[];
-  auto?: boolean;
   directory?: string;
-  copy?: boolean;
 } {
-  if (options.agent.includes('auto')) {
-    if (options.agent.length !== 1)
-      throw new CliError({
-        code: 'SKILLS_BAD_AGENT_SELECTION',
-        category: 'validation',
-        message: 'auto cannot be combined with named Agent targets.',
-        hint: 'Use --agent auto alone, or use one or more named --agent options.',
-        retryable: false,
-        exitCode: 2,
-      });
-    if (options.directory !== undefined || options.copy === true)
-      throw new CliError({
-        code: 'SKILLS_BAD_AGENT_SELECTION',
-        category: 'validation',
-        message: '--directory and --copy require one named Agent target.',
-        hint: 'Use --agent <name> --directory <absolute-path> [--copy].',
-        retryable: false,
-        exitCode: 2,
-      });
-    return {
-      auto: true,
-    };
-  }
   if (options.directory !== undefined && options.agent.length !== 1)
     throw new CliError({
       code: 'SKILLS_BAD_DIRECTORY',
@@ -234,18 +193,8 @@ function parseSyncOptions(options: { agent: string[]; directory?: string; copy?:
       retryable: false,
       exitCode: 2,
     });
-  if (options.copy === true && options.agent.length === 0)
-    throw new CliError({
-      code: 'SKILLS_BAD_DELIVERY',
-      category: 'validation',
-      message: '--copy requires one or more named Agent targets.',
-      hint: 'Use --agent <name> --copy.',
-      retryable: false,
-      exitCode: 2,
-    });
   return {
     ...(options.agent.length === 0 ? {} : { agents: parseNamedAgents(options.agent) }),
     ...(options.directory === undefined ? {} : { directory: options.directory }),
-    ...(options.copy === true ? { copy: true } : {}),
   };
 }

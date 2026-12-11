@@ -3,9 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
-const globalInstall =
-  !root.includes(`${path.sep}node_modules${path.sep}.pnpm${path.sep}`) &&
-  root.includes(`${path.sep}node_modules${path.sep}`);
+const globalInstall = process.env.npm_config_global === 'true';
 if (globalInstall && existsSync(path.join(root, 'dist', 'cli', 'main.js'))) {
   const result = spawnSync(
     process.execPath,

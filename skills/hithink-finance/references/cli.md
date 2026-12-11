@@ -1,6 +1,6 @@
 # hithink-finance CLI 简介与首次接入
 
-官方 CLI 适合终端、Agent 命令执行、批量落盘和本地 DuckDB 工作流，包内自带 14 个领域与共享 Skills。本页覆盖安装前准备和首次接入；完成后由宿主根据内置 Skill 的 description 直接选择业务域。
+官方 CLI 适合终端、Agent 命令执行、批量落盘和本地 DuckDB 工作流，包内自带一个 `hithink-finance-cli` Skill。本页覆盖安装前准备、首次接入和绑定当前 Agent；业务由该 Skill 的意图路由与命令 references 指导执行。
 
 ## 1. 环境与版本
 
@@ -11,7 +11,7 @@ npm --version
 
 需要 Node.js `^22.13.0 || >=24.0.0`，推荐 Node 24。先检查 PATH 中是否已有 `hithink-finance`；已安装时读取实际版本，复用现有安装和当前有效凭据。
 
-本指引的 OAuth 与 Skills 流程面向 CLI 0.2.0 及以上版本。文档版本不代表 npm 已发布该版本；以 registry 和安装副本的实际版本为准。
+OAuth 首次接入支持 CLI 0.2.0 及以上版本；下述单 Skill 布局与绑定流程从 0.2.9 起适用。以 registry 和安装副本的实际版本为准。
 
 ## 2. 安装并确认命令可用
 
@@ -61,24 +61,54 @@ CLI 使用同一系统用户、同一服务环境下的共享认证文件。成�
 
 ## 4. Skills 同步与宿主发现
 
-安装脚本默认将包内 Skills 同步到共享目录，并链接到已检测到的 Agent。检查结果：
+全局 npm 安装默认把一个 `hithink-finance-cli` Skill 链接到用户的以下位置：
+
+| 入口 | Skills 根目录 |
+| --- | --- |
+| 通用目录 | `~/.agents/skills/` |
+| WorkBuddy | `~/.workbuddy/skills/` |
+
+领域路由放在该 Skill 的主文件，详细命令按需读取 references。其他 Agent 不会因被检测到而自动获得专用目录；用户或执行安装的 Agent 可以显式绑定。绑定会持久保存，CLI 升级继续更新。
+
+### Agent 自主安装后的操作
+
+Agent 为用户安装 CLI 后，应继续使用 CLI 将 Skill 同步到自己的实际发现目录，并检查结果。使用通用目录的宿主选择 `universal`；使用专用目录的宿主选择实际客户端标识，例如：
 
 ```bash
+hithink-finance skills sync --agent universal --format json
+hithink-finance skills sync --agent claude-code --format json
+hithink-finance skills sync --agent dsh --format json
+```
+
+这些示例按当前宿主选择一条执行。自定义目录使用：
+
+```bash
+hithink-finance skills sync --agent <实际Agent标识> --directory <absolute-path> --format json
 hithink-finance skills status --format json
 ```
 
-查看 `strategy`、`content` 和当前 Agent 对应的 `targets`。`ready` 表示文件及链接验证通过，不代表当前会话已经加载；按客户端要求刷新或新建会话。
+`--directory` 必须是当前宿主实际读取的绝对路径，并且只配合一个具体 Agent。支持标识可从 `skills sync --help` 获取。DSH 默认使用 `$DSH_HOME/skills`，缺省为 `~/.dsh/skills`。显式绑定会追加并保留已有授权目标，后续升级只更新默认位置和已绑定目标。
 
-如果安装使用了 `--ignore-scripts`，或当前 Agent 尚未检测到，先确认保存策略，再按实际目标同步：
+核对 `strategy`、`content` 和当前实际目录对应的 `targets`。`ready` 表示文件、内容和链接验证通过；客户端可能仍需刷新或新建会话。宿主不能确定发现目录时，报告尚未完成绑定验证，不把 npm 安装成功当作接入成功。
+
+### 修复、迁移和移除
+
+npm 使用 `--ignore-scripts` 时，在安装后运行：
 
 ```bash
-hithink-finance skills sync --help
-hithink-finance skills sync --agent <实际Agent标识> --format json
+hithink-finance skills sync --repair --format json
 ```
 
-显式目标会追加并保留已有选择。只同步当前或用户指定的 Agent；用户已禁用自动同步时保留其选择。未知同名目录、用户占用或权限冲突按 `skills status` 的详情处理，不手工覆盖。
+首次从旧版多 Skill 升级时，CLI 清理可验证归属的旧托管内容，建立两个默认入口，并提示重新绑定其他 Agent。用户修改过的副本和未知同名目录保留并报告冲突，处理后再次同步完成剩余迁移。该迁移只执行一次。
 
-如果宿主暂时无法刷新，可从 `canonical` 路径读取包内各 Skill 的 name/description，选中后读取目标入口与 reference。共享规则和安装后的维护由内置 `hithink-finance-shared` 提供。
+```bash
+hithink-finance skills remove --agent workbuddy --format json
+hithink-finance skills remove --format json
+```
+
+单目标移除会保存排除状态；全部移除会禁用自动安装。升级保留这些选择，用户显式同步时才重新启用。新安装采用目录链接：Windows 为 junction，其他平台为 symlink。冲突、权限或发现问题按 `skills status` 处理，保留用户自建内容。
+
+宿主暂时无法刷新时，可从 `canonical/hithink-finance-cli/SKILL.md` 读取主入口，按其中路由读取目标 reference。
 
 ## 5. 首次接入验证
 
@@ -90,4 +120,4 @@ hithink-finance symbol search --q 600519 --limit 1 --format json
 
 `doctor` 和本地登录状态检查完成后，再用一个有界真实请求验证当前凭据。只有业务命令退出码 0、信封 `ok=true` 且返回真实结果，才说明远端访问已验证；本地状态、帮助或文件出现不能代替业务验收。
 
-报告实际安装版本、认证方式、当前 Agent 的 Skill 文件状态和有界请求结果。后续业务由宿主根据 CLI 内置 Skills 的 description 直接选择领域。
+报告实际安装版本、认证方式、当前 Agent 的 Skill 文件状态和有界请求结果。后续业务读取 `hithink-finance-cli` 主入口，常见问题直接进入命令文档，领域说明按需读取。通用执行前提集中在主入口；单条与对应批量能力合页并优先推荐批量，命令页提供具体结果契约入口。

@@ -5,7 +5,7 @@
 ## 必读顺序
 
 1. 旧 checkout、旧 Prompt 或旧根级 Python 路径：先读 [`docs/monorepo-migration.md`](docs/monorepo-migration.md)。
-2. CLI 业务任务直接读取命中的 CLI 内置领域 Skill，安装前准备读取 [CLI 首次接入](skills/hithink-finance/references/cli.md)；REST 文档和接口选路读取 [`hithink-finance`](skills/hithink-finance/SKILL.md)，MCP 配置和工具调用读取 [`hithink-finance-mcp`](skills/hithink-finance-mcp/SKILL.md)。
+2. CLI 业务任务读取 [`hithink-finance-cli`](hithink-finance-cli/skills/hithink-finance-cli/SKILL.md) 主入口；常见问题或已知命令直接读对应文档，其他能力按需查领域说明。安装前准备读取 [CLI 首次接入](skills/hithink-finance/references/cli.md)；REST 文档和接口选路读取 [`hithink-finance`](skills/hithink-finance/SKILL.md)，MCP 配置和工具调用读取 [`hithink-finance-mcp`](skills/hithink-finance-mcp/SKILL.md)。
 3. 只加载 Skill 选择的接入入口、业务域首页和目标接口小节或工具文档，不要递归读取全部契约。
 
 ## Monorepo 边界
@@ -26,7 +26,7 @@
 | 零依赖 HTTP、自定义语言或服务端 | REST API |
 | Python/Notebook/研究或已有 marketdb | Python toolkit/SDK |
 
-CLI 业务域优先按内置 Skill 的 description 选择，选定后读取目标 reference，并按需运行 `schema <id>`；未知命令再查询 `capabilities`；MCP 以实时 `tools/list` 为准；REST 响应字段以 `docs/api/` 及远端 <https://fuyao.aicubes.cn/llms-full.txt> 为准；Python 适配层参数以当前函数签名和 `--help` 为准。
+CLI 业务域按内置 `hithink-finance-cli` Skill 主文件的意图路由选择，选定后读取目标 reference，并按需运行 `schema <id>`；未知命令再查询 `capabilities`；MCP 以实时 `tools/list` 为准；REST 响应字段以 `docs/api/` 及远端 <https://fuyao.aicubes.cn/llms-full.txt> 为准；Python 适配层参数以当前函数签名和 `--help` 为准。
 
 ## 认证凭据
 
@@ -66,7 +66,7 @@ CLI 优先使用具体命令的 `--output`、`db export` 或 `market panel --out
 
 - 不要直接编辑两个 Skill 的生成契约目录；REST 源为 `docs/api/`，MCP 源为 `docs/mcp.md` 和 `docs/mcp/`，更新源文档后重新生成并检查覆盖。
 - 两个独立 Skill 各自的总文件数不得超过 100；MCP 文档按业务分类合并，目录链接定位到工具名小节。
-- 不要在 Python、CLI、examples 或其他 README 中复制上游参数表、响应字段表和错误码全集；这些文档只说明自身功能与运行方式并链接契约。
+- CLI Skill 从 `docs/api/` 自动同步目标命令的完整结果字段、业务数据示例、单位和空值约定，在包内闭环阅读；共享字段引用在生成时展开，禁止手工维护第二份契约。Python、examples 和其他 README 聚焦自身功能与运行方式，按需链接契约。
 - 仓库不保存 `llms.txt`、`llms-full.txt` 或相似副本，只链接远端地址。
 - 改动公开能力、命令、选项或路由时，同步更新 README、对应 Skill、契约镜像和开发期契约测试。
 

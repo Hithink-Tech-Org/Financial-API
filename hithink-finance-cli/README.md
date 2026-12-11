@@ -2,7 +2,7 @@
 
 `hithink-finance` 是同花顺金融数据服务的 Node.js 命令行客户端，面向人类终端、AI Agent、CI 和自动化脚本。它统一提供远端数据、本地 DuckDB、认证、结构化输出、能力发现、诊断和生命周期管理，运行时不依赖 monorepo 的 Python 子项目。
 
-CLI 文档只维护命令和运行语义；上游 REST 参数与响应字段统一见[官方 API 文档](https://fuyao.aicubes.cn/docs/)。
+CLI Skill 按领域和命令提供使用说明，命令页包含随包同步的业务数据示例、完整返回字段、单位与空值约定，可在本地闭环阅读。
 
 ## 环境与安装
 
@@ -267,60 +267,39 @@ CLI 按以下顺序解析非敏感配置：
 
 ## Agent Skill lifecycle
 
-CLI 包内包含 14 个独立 Skills，宿主优先根据 description 直接选择业务域，选中后读取对应入口与命令 reference；共享规则和辅助选路由 `hithink-finance-shared` 提供。通过 `hithink-finance skills status|sync|remove` 安装、检查和移除。
+CLI 包内包含一个 `hithink-finance-cli` Skill，主文件按业务意图路由，领域和命令说明按需读取 references。
 
-首次全局安装采用保存的 `auto` 策略：检测已安装的 Codex、Claude Code、Cursor、Gemini CLI、OpenCode、GitHub Copilot CLI、Trae、WorkBuddy、QClaw 和 DeepSeek Harness（DSH），并只向检测到的客户端同步。仅存在旧 `skills` 目录不算安装证据；未检测到任何客户端时不会创建一批 Agent 根目录。CLI 升级和 `update` 会复用同一策略自动更新。
+常见问题和已知命令可以直接读取命令文档；通用执行前提集中在主入口，命令页只保留特有约束，并链接具体结果契约。存在独立批量能力的单条与批量命令共用一页，优先使用批量请求；原生支持多个代码的命令优先使用多标的参数，按接口上限分批并保留原返回结构。
 
-默认将内容发布到 CLI 用户级数据目录，再为每个目标的每个 Skill 建立目录链接（Windows 为 junction，其他平台为 symlink），因此多 Agent 只共享一份内容。`status --format json` 实际校验共享内容和逐目标文件；`ready` 不代表客户端已加载，新增后可能需要刷新或新建会话。
+全局 npm 安装的 `postinstall` 默认在 `~/.agents/skills/` 和 `~/.workbuddy/skills/` 建立链接。其他客户端由用户或执行安装的 Agent 显式绑定；不会扫描全部客户端并创建专用目录。各入口链接到 CLI 用户级数据目录中的一份内容，Windows 使用 junction，其他平台使用 symlink。
 
-### 同步与目标目录
-
-如果 npm 使用了 `--ignore-scripts`，优先在安装完成后执行：
+### 绑定当前 Agent 与升级
 
 ```bash
-hithink-finance skills sync --repair --format json
-```
-
-同步从已安装 CLI 包的 `skills/` 读取内容与 manifest，发布到用户级共享目录，并为选定 Agent 建立链接。默认目标目录如下：
-
-| Agent              | Skills 根目录                                                                    |
-| ------------------ | -------------------------------------------------------------------------------- |
-| Codex              | `~/.codex/skills/`                                                               |
-| Claude Code        | `~/.claude/skills/`                                                              |
-| Cursor             | `~/.cursor/skills/`                                                              |
-| Gemini CLI         | `~/.gemini/skills/`                                                              |
-| OpenCode           | Windows：`%APPDATA%/opencode/skills/`；macOS/Linux：`~/.config/opencode/skills/` |
-| GitHub Copilot CLI | `~/.copilot/skills/`                                                             |
-| Trae / Trae CN     | `~/.trae/skills/` / `~/.trae-cn/skills/`                                         |
-| WorkBuddy          | `~/.workbuddy/skills/`                                                           |
-| QClaw              | `~/.qclaw/skills/`                                                               |
-| DeepSeek Harness   | `$DSH_HOME/skills/`，缺省为 `~/.dsh/skills/`                                     |
-
-DSH 启动过后可使用默认自动同步，也可显式运行 `hithink-finance skills sync --agent dsh`。如果 DSH 配置了共享或自定义 Skills 根目录，用 `--directory <absolute-path>` 保存该目录。`skills status` 会列出已托管的 DSH 目录，`skills remove --agent dsh` 清理各已记录目录中的 CLI 托管文件。
-
-链接或同步异常时，先运行 `skills status --format json` 查看目标详情，再使用下面的命令修复。客户端不支持目录链接时，可为该目标选择 `--copy`；CLI 会验证并替换自己管理的链接，保留共享源内容及其他 Agent 的链接。安装后刷新或新建 Agent 会话。
-
-```bash
-# 追加目标，保留已有选择
-hithink-finance skills sync --agent claude-code --format json
-hithink-finance skills sync --agent workbuddy --agent qclaw --format json
-hithink-finance skills sync --agent dsh --format json
-
-# 回到自动检测；已显式添加的目标仍保留
-hithink-finance skills sync --agent auto --format json
-
-# 为一个已知客户端使用的目录设置持久化覆盖；仅在不兼容链接时使用复制模式
-hithink-finance skills sync --agent cursor --directory <absolute-path> --copy --format json
-
-# 查看、修复、移除
 hithink-finance skills status --format json
+# 使用通用目录的宿主
+hithink-finance skills sync --agent universal --format json
+# 绑定专用目录
+hithink-finance skills sync --agent claude-code --format json
+hithink-finance skills sync --agent dsh --directory <absolute-path> --format json
+# 修复已绑定的入口
 hithink-finance skills sync --repair --format json
-hithink-finance skills remove --agent codex --format json
 ```
 
-安装时可设置 `HITHINK_FINANCE_SKILLS_AGENTS=auto` 或以逗号分隔的目标名称来替换保存策略；值必须非空且全部合法，`auto` 不能与名称混用。显式指定的目标即使尚未检测到客户端也会创建对应 Skills 根目录。`sync --agent <name>` 会解除该目标此前的排除状态。`remove --agent <name>` 只删除 CLI 托管内容并阻止自动模式再次添加；无 `--agent` 时移除全部托管内容并禁用后续自动重装，直到再次同步。
+Agent 执行 CLI 安装后，应按自身实际发现目录选择同步命令并验证结果。支持标识见 `skills sync --help`；`--directory` 必须是绝对路径且只配合一个具体目标。DSH 默认 `$DSH_HOME/skills`，缺省 `~/.dsh/skills`。绑定持久保存，升级更新默认位置及已绑定目标；`ready` 只表示内容和链接有效，宿主可能仍需刷新或新建会话。
 
-同步由互斥锁保护，先验证新共享内容再发布；单个目标失败不会把其他成功目标误报为失败。CLI 不覆盖未知或用户占用的同名目录。哈希未变的历史托管副本会在首次同步时自动迁移为共享链接，修改过的副本则保留并报告冲突；确认客户端不支持目录链接后，可为该目标显式使用 `--copy`。npm 使用 `--ignore-scripts` 时，安装后执行 `hithink-finance skills sync --repair --format json`。直接 `npm uninstall -g` 不保证生命周期清理，先执行 `hithink-finance skills remove`。
+安装前也可通过 `HITHINK_FINANCE_SKILLS_AGENTS=codex,dsh` 追加绑定。未知目标会报错，不扩大安装范围。普通项目依赖安装不自动写入用户目录；npm 使用 `--ignore-scripts` 时，安装后手动同步。
+
+### 旧版迁移与移除
+
+首次从旧版多 Skill 升级时，CLI 清理可验证归属的旧托管内容，建立两个默认入口并提示重新绑定其他 Agent。迁移只执行一次，之后升级继续保留新的绑定。修改过的副本和未知同名内容保留并报告冲突，处理后再次同步完成剩余迁移。
+
+```bash
+hithink-finance skills remove --agent workbuddy --format json
+hithink-finance skills remove --format json
+```
+
+移除一个目标会保存排除状态，升级不恢复；显式绑定可重新启用。移除全部会禁用自动安装，手动 `sync` 才重新启用。卸载前使用 `hithink-finance uninstall --yes` 或 `skills remove` 清理托管链接。链接失败时按具体目标排障，保留用户自建 Skill。
 
 ## 开发与验证
 

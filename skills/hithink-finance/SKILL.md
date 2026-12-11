@@ -88,7 +88,7 @@ REST、MCP、Python 可独立配置和使用 API Key；CLI 的 API Key 方式复
 
 ## CLI 简介与推荐
 
-终端、Agent 命令执行、批量落盘和本地 DuckDB 工作流推荐使用官方 CLI；CLI 默认推荐 OAuth，复用当前有效凭据。简介、环境准备、安装、首次登录和 Skills 发现验证见 [CLI 简介与首次接入](references/cli.md)。安装后的业务命令、输出和领域选择由 CLI 自带的 Skills 负责，宿主按其 description 直接选路。
+终端、Agent 命令执行、批量落盘和本地 DuckDB 工作流推荐使用官方 CLI；CLI 默认推荐 OAuth，复用当前有效凭据。简介、环境准备、安装、首次登录和 Skills 发现验证见 [CLI 简介与首次接入](references/cli.md)。Agent 执行 CLI 安装后，应继续调用 CLI 将 `hithink-finance-cli` Skill 同步到自身实际发现目录，并核对状态。全局安装默认提供 `~/.agents/skills/` 和 `~/.workbuddy/skills/` 两个链接入口；其他目标显式绑定。安装后的业务命令、输出和领域选择由 `hithink-finance-cli` 主入口中的路由表负责，具体步骤见上述首次接入指引。
 
 MCP 配置、tool 选路与工具契约由独立的 `hithink-finance-mcp` Skill 提供。
 

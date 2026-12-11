@@ -98,7 +98,6 @@ export const localCapabilities: readonly LocalCapabilityDescriptor[] = [
   descriptor('skills.sync', 'skills', 'sync', [
     { flags: '--agent <name>', required: false },
     { flags: '--directory <absolute-path>', required: false },
-    { flags: '--copy', required: false },
     { flags: '--repair', required: false },
   ]),
   descriptor('skills.remove', 'skills', 'remove', [{ flags: '--agent <name>', required: false }]),

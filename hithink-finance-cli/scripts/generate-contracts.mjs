@@ -7,6 +7,7 @@ import { localCapabilities } from '../dist/contracts/local-capabilities.js';
 import { authCapabilities } from '../dist/contracts/auth-capabilities.js';
 import { remoteOutputOptions, tableOutputOptions } from '../dist/contracts/output-options.js';
 import { externalize } from '../dist/output/json.js';
+import { buildResultContracts, shiftHeadings } from './skill-result-contracts.mjs';
 
 const root = path.resolve(process.argv[2] ?? process.cwd());
 async function writeFormatted(file, content, parser) {
@@ -66,10 +67,7 @@ await writeFormatted(
 
 const domainConfigs = {
   shared: {
-    description:
-      '管理 hithink-finance CLI 的 OAuth/API Key 登录、配置、自检、版本更新、卸载和 Skills 安装/同步/修复；查询 CLI 可用能力及通用输出规则。',
-    identity:
-      'CLI 认证、配置、输出和生命周期入口。宿主优先依据各内置 Skill 的 description 选择业务域；此处提供通用规则及需要时的辅助选路。',
+    identity: 'CLI 认证、配置、输出和生命周期说明。业务意图由主 Skill 的路由表选择。',
     decisions: [
       ['检查 CLI 是否可用或版本', '`hithink-finance version --format json`'],
       ['查看真实能力清单', '`hithink-finance capabilities --format json`'],
@@ -101,8 +99,6 @@ const domainConfigs = {
     ],
   },
   symbol: {
-    description:
-      '通过 hithink-finance CLI 搜索股票、指数、基金、期货和期权的名称或代码，消歧为 thscode；导出 A 股或指数代码表。',
     identity:
       '标的识别和代码表路由。目标是把自然语言名称、ticker、thscode 或代码表需求变成后续可执行的证券标识。',
     decisions: [
@@ -117,8 +113,6 @@ const domainConfigs = {
     ],
   },
   market: {
-    description:
-      '通过 hithink-finance CLI 查询 A 股实时价格、行情快照、集合竞价、历史 K 线、交易日历、复权因子和公司行动，导出本地历史行情面板。',
     identity:
       '普通行情和本地行情派生能力。优先使用本地库覆盖的历史/面板能力，必要时走远端同花顺金融数据服务。',
     decisions: [
@@ -145,8 +139,6 @@ const domainConfigs = {
     ],
   },
   'special-data': {
-    description:
-      '通过 hithink-finance CLI 查询涨停池、跌停池、炸板池、连板天梯、股票异动及原因、热股与热度排名、龙虎榜和机构营业部记录。',
     identity: '特色榜单和事件型数据入口。强调窗口约束和榜单口径，不替代普通行情或财报。',
     decisions: [
       ['今日异动列表/异动标签', '`special anomaly-list`，仅今日'],
@@ -178,8 +170,6 @@ const domainConfigs = {
     ],
   },
   news: {
-    description:
-      '通过 hithink-finance CLI 查询资讯详情、快讯、公告列表与公告解读、热门专题、日期范围异动解读和个股分时新闻。',
     identity: '资讯查询入口。保留正文 HTML、链接、字符串标识、空值与原有顺序。',
     decisions: [
       [
@@ -204,8 +194,6 @@ const domainConfigs = {
     ],
   },
   ipo: {
-    description:
-      '通过 hithink-finance CLI 查询 A 股新股申购和上市日历、港股递表与认购日历，以及发行价格、每手股数和入场费等新股资料。',
     identity: '新股资料与发行阶段查询入口。区分沪深、北交所和港股；港股发行标识来自日历。',
     decisions: [
       [
@@ -222,8 +210,6 @@ const domainConfigs = {
     ],
   },
   financials: {
-    description:
-      '通过 hithink-finance CLI 查询 A 股利润表、资产负债表、现金流量表和财务指标；支持单只或批量查询、年报和季报窗口。',
     identity: 'A 股财务报表和指标入口。把报告期、时间窗口和 limit 约束转成稳定命令。',
     decisions: [
       ['利润表/收入成本利润项目', '`financials income`'],
@@ -242,8 +228,6 @@ const domainConfigs = {
     ],
   },
   index: {
-    description:
-      '通过 hithink-finance CLI 查询同花顺指数、概念、行业、地域和特色板块目录、指数成分股、指数实时快照和历史行情。',
     identity: '指数目录、指数成分和指数行情入口。只处理指数对象及其成分关系。',
     decisions: [
       ['找概念/行业/地域/特色指数目录', '`index catalog`'],
@@ -259,8 +243,6 @@ const domainConfigs = {
     ],
   },
   fund: {
-    description:
-      '通过 hithink-finance CLI 查询基金档案、公司和经理、持仓、净值、收益、基金财务与资讯、在线回测、指标及 QDII 额度；查询 ETF/LOF 快照和 ETF 历史行情。',
     identity:
       '基金资料、机构与经理、财务、业绩、披露和场内行情入口。根据基金类型、标识来源与市场形态选择稳定命令。',
     decisions: [
@@ -305,8 +287,6 @@ const domainConfigs = {
     ],
   },
   futures: {
-    description:
-      '通过 hithink-finance CLI 查询期货品种、合约目录与详情、主力/次主力/主连、商品指数、交易时段与日程、持仓、仓单、基差、分时和日 K。',
     identity: '期货公开资料和行情入口。按完整 thscode、品种与日期语义选择稳定命令。',
     decisions: [
       ['期货品种', '`futures varieties`'],
@@ -327,8 +307,6 @@ const domainConfigs = {
     ],
   },
   options: {
-    description:
-      '通过 hithink-finance CLI 查询期权品种、合约目录与详情、交易时段、分时和日 K 行情。',
     identity: '期权公开资料和行情入口。按完整 thscode 和固定行情参数查询。',
     decisions: [
       ['期权品种', '`options varieties`'],
@@ -342,8 +320,6 @@ const domainConfigs = {
     ],
   },
   valuation: {
-    description:
-      '通过 hithink-finance CLI 查询 A 股最新估值快照，包括市盈率、市净率、市销率和市现率。',
     identity:
       'A 股当前估值快照入口。按用户给出的股票代码批量返回服务端口径的估值指标，不自行补算或扩展指标。',
     decisions: [
@@ -359,8 +335,6 @@ const domainConfigs = {
     ],
   },
   data: {
-    description:
-      '通过 hithink-finance CLI 管理本地 DuckDB 数据的初始化、同步、状态、质量校验、迁移、修复、清理和删除，以及只读 SQL 查询和文件导出。',
     identity:
       '本地数据生命周期和 SQL 入口。负责让数据可用、可校验、可导出，而不是解释所有研究结论。',
     decisions: [
@@ -385,8 +359,6 @@ const domainConfigs = {
     ],
   },
   research: {
-    description:
-      '通过 hithink-finance CLI 基于已有本地金融数据做中立研究：核验样本与时间窗口、描述性统计、面板导出和可复现实证数据集；组合本地命令完成多步分析。',
     identity:
       '研究工作流路由。它不拥有独立 `research` 命令，而是指导 Agent 组合 data、db 和 market panel 产出可复现数据证据。',
     decisions: [
@@ -396,7 +368,7 @@ const domainConfigs = {
       ],
       ['用户要 SQL 统计或因子分布', '用 `db query` 小结果或 `db export` 大结果'],
       ['用户要解释数据缺口', '先 `data validate`，必要时 `data sync` 或 `data repair`'],
-      ['用户要实时快照或最新榜单', '切到对应业务 skill，不在 research 中直接取数'],
+      ['用户要实时快照或最新榜单', '切到对应业务说明，不在 research 中直接取数'],
       ['用户要投资建议/策略推荐', '拒绝给出建议，可提供中立数据分析边界'],
     ],
     boundaries: [
@@ -424,6 +396,17 @@ const domainOrder = [
 ];
 
 const localCommandDetails = {
+  'market.snapshot': { exampleArgs: '--thscodes 600519.SH,000001.SZ --output quotes.json' },
+  'index.snapshot': { exampleArgs: '--thscodes 000300.SH,399001.SZ --output indexes.json' },
+  'special.anomaly-stock': { exampleArgs: '--thscodes 600519.SH,000001.SZ' },
+  'valuation.snapshot': { exampleArgs: '--thscodes 600519.SH,000001.SZ' },
+  'fund.snapshot': {
+    exampleArgs: '--thscode 510300.SH,159915.SZ',
+    preconditions: [
+      '--thscode 接收最多 100 个原始代码的 CSV，仅支持 ETF/LOF；保留服务实际返回的平铺报价及省略行为。',
+    ],
+  },
+
   'fund.backtest-result': {
     exampleArgs: `--thscode 000001.OF --buy-conditions '{"indicator_code":"rsi_pct","operator":">","value":0.5}' --sell-conditions '{"indicator_code":"rsi_pct","operator":"<","value":0.3}' --buy-frequency-type WEEKLY --max-buy-times 5 --per-buy-amount 100 --output fund-backtest.json`,
     preconditions: [
@@ -432,7 +415,6 @@ const localCommandDetails = {
   },
   'market.history': {
     preconditions: [
-      '回源前用 `auth status` 检查连接，复用当前启用的 OAuth 或 API Key。',
       '`--adjust none --source auto` 在交易日历和本地日线均覆盖时使用 DuckDB，否则整段查询远端。当前复权日线由远端计算。',
       '`--source local` 全程只读本地。缺少日历、标的或行情覆盖时返回 `DATA_INITIALIZATION_REQUIRED`，已确认的无交易日区间返回空列表。',
       '本地单标的结果的 `data` 为 DuckDB 记录数组，远端结果的记录位于 `data.item`。',
@@ -440,7 +422,6 @@ const localCommandDetails = {
   },
   'market.history-batch': {
     preconditions: [
-      '回源前用 `auth status` 检查连接，复用当前启用的 OAuth 或 API Key。',
       '`--interval 1d --adjust none --source auto` 优先读取已确认的本地行情，并按标的和日期补查缺口。看 `meta.source` 确认实际来源，混合结果为 `mixed`。',
       '`--source local` 要求全部标的有本地覆盖，全程只读本地。周线、月线和复权行情由远端计算。',
     ],
@@ -465,12 +446,16 @@ const localCommandDetails = {
     ],
   },
   'fund.returns': {
-    exampleArgs: '--thscode 510300.SH',
-    preconditions: ['单查用 `--thscode`，批查用 `--thscodes`（最多 20 个原始代码），两者互斥。'],
+    exampleArgs: '--thscodes 510300.SH,158001.SZ',
+    preconditions: [
+      '优先用 `--thscodes` 一次查询最多 20 个原始代码；单查也可用 `--thscode`，两者互斥。',
+    ],
   },
   'fund.drawdowns': {
-    exampleArgs: '--thscode 510300.SH',
-    preconditions: ['单查用 `--thscode`，批查用 `--thscodes`（最多 20 个原始代码），两者互斥。'],
+    exampleArgs: '--thscodes 510300.SH,158001.SZ',
+    preconditions: [
+      '优先用 `--thscodes` 一次查询最多 20 个原始代码；单查也可用 `--thscode`，两者互斥。',
+    ],
   },
   'fund.nav-snapshot': { exampleArgs: '--thscodes 510300.SH,158001.SZ' },
   'fund.quota-list': {
@@ -480,7 +465,6 @@ const localCommandDetails = {
   'data.init': {
     exampleArgs: '--kline <kline.parquet> --events <events.parquet>',
     preconditions: [
-      '远端初始化先通过 `auth status` 复用当前启用的 OAuth 或 API Key；首次登录默认推荐 OAuth。本地文件导入无需远端认证。',
       '本地文件导入必须同时提供 `--kline` 和 `--events`。',
       '远端全量初始化包含下载、导入和复权重建；使用可等待全部子进程的前台执行器，超时不少于 15 分钟。下载完成不表示命令已结束或数据库已解锁。',
       '仅在退出码 0 且 JSON 信封 `ok=true` 后，才对同一 `--db` 继续状态、行情或 SQL 查询。',
@@ -496,12 +480,11 @@ const localCommandDetails = {
   },
   'data.sync': {
     preconditions: [
-      '需要当前可用凭据，先按 shared 查看只读 auth status，或提供本次显式 Key。',
       '命令会持有数据锁，避免并发写库。',
       '同步会尝试保存独立交易日历供本地日线校验。日历服务暂不可用时保留上次有效覆盖。',
     ],
     parameters: ['使用全局 `--db` 指定库路径；默认路径来自平台数据目录。'],
-    errors: ['认证失败时先回到 shared skill 的 auth 流程。'],
+    errors: [],
   },
   'data.status': {
     preconditions: [
@@ -596,9 +579,9 @@ CA/OpenSSL等相对进程路径按调用目录解析；自定义Node加载器等
 `,
   'global-rules.md': `# 全局规则
 
-## 前置条件
+## 公共执行与输出
 
-- 宿主依据内置 Skill 的 description 直接选择业务域。选定命令后按需读取目标 reference 与 schema；需要发现未知命令时再运行 \`capabilities\`。同版本已读取的规则和目标 schema 可复用。
+执行前的通用规则集中在[主入口](../SKILL.md#执行规则)。已知命令直接读取对应文档，领域说明仅在选择能力或核对领域约束时使用。同版本、同会话已读取的参数契约可以复用。
 - 远端取数逐命令透明复用本地worker，空闲约120秒退出；认证、维护和数据库命令在前台。状态/停止/普通路径及不确定结果处理见 [本地查询worker](query-worker.md)。
 - 默认 auto 在终端显示按宽度排版的表格，管道输出紧凑 JSON 信封；机器读取显式使用 \`--format json\`（两空格缩进）或 \`--format ndjson\`（每次命令一个单行信封，数组保留在 data 内）。
 - \`--format table\` 使用业务默认列、数值右对齐和宽屏/窄屏布局；数据列表默认预览20条，\`--max-rows N\` 控制预览（0为本次全部），\`--columns a,b\` 按原始字段选列（\`*\`为全部）。这些选项仅影响终端表格；JSON/NDJSON和导出保持完整。
@@ -606,6 +589,7 @@ CA/OpenSSL等相对进程路径按调用目录解析；自定义Node加载器等
 
 ## 输出契约
 
+- 参数校验失败先按 error.hint 修正；认证异常按[认证与配置](auth-and-config.md)恢复。复杂 JSON 参数作为一个字符串传入，优先使用执行器参数数组；STDIN 不能同时供 API Key 和代码列表使用。
 - \`auth status\` 用退出码表达连接状态：已连接退出 0，未连接退出 3；两者均在 stdout 返回 \`ok=true\`，读取 \`data.connected\`。读取或存储失败时，从 stderr 的 \`ok=false\` 信封读取 \`error\`。
 - 命令执行成功以进程退出码 0 和 \`ok: true\` 为准；业务验收还应检查命令结果，例如质量检查的 \`data.ok\`、目标窗口、样本和行数。
 - 错误以非 0 退出码和 \`ok: false\` 为准；读取 \`error.code\`、\`error.category\`、\`error.hint\`。
@@ -654,38 +638,183 @@ hithink-finance uninstall --plan --format json
 - \`update\` 会同步查询 npm latest 并安装对应的精确版本；查询失败时可检查 npm registry，或改用 \`--target-version <version>\`。
 - \`--target-version\` 只接受合法 SemVer 版本号；更新、回滚或修复后仍须用 \`hithink-finance version --format json\` 复核实际生效版本。
 `,
-  'skills-management.md': `# Skills 管理
-
-## 命令
-
-\`\`\`bash
-hithink-finance skills status --format json
-hithink-finance skills sync --format json
-hithink-finance skills remove --format json
-\`\`\`
-
-## 参数选择策略
-
-- 内容来自 CLI 包内的 Skills 与 manifest，发布到用户级共享目录，再链接到选定 Agent。
-- 首次安装和升级默认读取已保存策略：\`auto\` 仅检测已安装的 Codex、Claude Code、Cursor、Gemini CLI、OpenCode、GitHub Copilot CLI、Trae、WorkBuddy、QClaw 与 DeepSeek Harness；仅存在历史 \`skills\` 目录不算客户端证据，也不会创建未检测到的根目录。
-- DeepSeek Harness 使用 \`--agent dsh\`，默认同步到 \`$DSH_HOME/skills\`，未设置时使用 \`~/.dsh/skills\`。如果宿主使用共享或自定义发现目录，使用 \`--directory <absolute-path>\`。
-- 安装时可用 \`HITHINK_FINANCE_SKILLS_AGENTS=auto\` 或逗号分隔的目标替换策略。安装后 \`sync --agent <name>\` 是追加，不会移除已选目标；\`sync --agent auto\` 恢复自动检测并保留显式目标。
-- \`status\` 同时报告包内 manifest、共享内容、策略和逐目标文件验证。\`ready\` 只表示文件和链接/副本有效，不代表客户端已经加载；必要时新建会话。
-- 默认在 CLI 用户级数据目录维护一份共享内容，并在每个目标的各 Skill 目录建立链接；Windows 优先目录 junction，其他平台使用目录 symlink。\`--copy\` 只用于显式目标不兼容链接时，并保存该目标的复制模式以便升级继续更新。
-- \`sync --agent <name> --directory <absolute-path>\` 仅允许一个具体目标，并保存该客户端实际读取的 Skills 根目录。\`--repair\` 修复 CLI 托管内容；未知或用户占用的同名目录会报告冲突而不会覆盖。
-- \`remove --agent <name>\` 仅移除该目标的 CLI 托管内容，并将它加入自动检测排除列表；无 \`--agent\` 时移除全部托管内容并禁用后续自动重装，直到再次 \`sync\`。
-- 同步由互斥锁保护；新共享内容先校验再发布。单个目标失败会如实报告部分失败，保留其他已验证目标和旧内容。
-
-## 常见错误
-
-- npm 禁用生命周期脚本时，安装完成后运行 \`hithink-finance skills sync --repair --format json\`；直接 \`npm uninstall -g\` 不能保证清理托管链接，先运行 \`hithink-finance skills remove\`。
-- 目标冲突、链接权限或客户端不发现链接时，先运行 \`skills status --format json\`；确认客户端不兼容链接后可对该单一目标重新执行 \`sync --agent <name> --copy\`。
-- 不要手工删除或覆盖用户自建 Skill、未知同名目录或非 \`hithink-finance-*\` 内容。
-`,
+  'skills-management.md':
+    '# Skills 管理\n\n全局 npm 安装的 postinstall 默认只将一个 `hithink-finance-cli` Skill 链接到用户的 `~/.agents/skills` 和 `~/.workbuddy/skills`。各 Agent 共用 CLI 用户数据目录中的一份内容，Windows 使用 junction，其他系统使用目录 symlink。\n\n## 检查、绑定和更新\n\n```bash\nhithink-finance skills status --format json\nhithink-finance skills sync --repair --format json\nhithink-finance skills sync --agent claude-code --format json\nhithink-finance skills sync --agent dsh --directory <absolute-path> --format json\n```\n\n- 显式目标追加到保存的绑定中，升级继续更新默认及已绑定目标，不检测和添加其他客户端。\n- 先核对宿主实际的 Skills 发现目录；自定义位置通过一个具体目标与 `--directory` 的绝对路径保存。DSH 未覆盖时使用 `$DSH_HOME/skills`，缺省为 `~/.dsh/skills`。\n- 安装前可设置 `HITHINK_FINANCE_SKILLS_AGENTS` 为逗号分隔的具体目标名称，追加所需绑定。`universal` 代表 `~/.agents/skills`。\n- `status` 校验包内 manifest、共享内容和逐目标链接；`ready` 表示文件有效，客户端可能仍需刷新或新建会话。\n- 目录冲突、链接权限或客户端发现异常会报告具体目标；确认目标目录后修复，不覆盖用户占用路径。\n\n## 旧版迁移与移除\n\n首次跨新版升级会清理可验证归属的旧 CLI Skills，切换到两个默认入口并提示重新绑定其他 Agent。用户修改过的副本和未知内容保留并报告冲突；修复后再次 `sync` 完成剩余迁移。迁移只执行一次，之后不会重置绑定。用户此前禁用的同步状态继续保留。\n\n```bash\nhithink-finance skills remove --agent workbuddy --format json\nhithink-finance skills remove --format json\n```\n\n移除单一目标会保存排除状态，升级不恢复；显式绑定该目标可重新启用。移除全部会禁用自动安装，手动 `sync` 才重新启用。npm 使用 `--ignore-scripts` 时，安装后手动执行 `skills sync --repair`。卸载前使用 CLI `uninstall --yes` 或 `skills remove` 清理托管链接。\n',
 };
 
-function yamlString(value) {
-  return JSON.stringify(value);
+const batchPairs = [
+  ['market.history', 'market.history-batch'],
+  ['index.history', 'index.history-batch'],
+  ['fund.history', 'fund.history-batch'],
+  ['financials.income', 'financials.income-batch'],
+  ['financials.balance-sheet', 'financials.balance-sheet-batch'],
+  ['financials.cash-flow', 'financials.cash-flow-batch'],
+];
+const batchGroup = new Map(batchPairs.flatMap((ids) => ids.map((id) => [id, ids])));
+const domainTitles = {
+  shared: '认证与维护',
+  symbol: '标的识别',
+  market: '股票行情',
+  'special-data': '特色数据',
+  news: '资讯与公告',
+  ipo: '新股',
+  financials: '财务报表',
+  index: '指数与板块',
+  fund: '基金',
+  futures: '期货',
+  options: '期权',
+  valuation: '估值',
+  data: '本地数据与 SQL',
+  research: '研究工作流',
+};
+const monorepoRoot = path.resolve(import.meta.dirname, '../..');
+const apiPages = JSON.parse(
+  await readFile(path.join(monorepoRoot, 'docs/api/page-map.json'), 'utf8'),
+);
+const contractSources = new Map();
+for (const relative of new Set(apiPages.entries.map((entry) => entry.output))) {
+  const file = path.resolve(monorepoRoot, relative);
+  if (!file.startsWith(path.join(monorepoRoot, 'docs/api') + path.sep))
+    throw new Error('Invalid result contract path.');
+  contractSources.set(relative, normalizeLineEndings(await readFile(file, 'utf8')));
+}
+const resultContracts = buildResultContracts(
+  apiPages.entries,
+  remoteCapabilities,
+  contractSources,
+  referenceLink,
+);
+for (const config of Object.values(domainConfigs)) {
+  config.decisions = config.decisions.map(([intent, action]) => {
+    for (const [singleId, batchId] of batchPairs) {
+      const single = skillCapabilities.find((capability) => capability.id === singleId);
+      const batch = skillCapabilities.find((capability) => capability.id === batchId);
+      action = action.replaceAll(
+        '`' + single.command.join(' ') + '`',
+        '`' + batch.command.join(' ') + '`',
+      );
+    }
+    return [intent, action];
+  });
+}
+domainConfigs.symbol.boundaries[0] =
+  '本领域负责标的识别；需要价格、涨跌、财报或统计结论时，继续读取主入口指向的相应命令文档。';
+
+function referenceFile(capability) {
+  const pair = batchGroup.get(capability.id);
+  return commandSlug(
+    pair ? skillCapabilities.find((item) => item.id === pair[0]).command : capability.command,
+  );
+}
+function referenceLink(capability) {
+  return (
+    referenceFile(capability) +
+    (batchGroup.has(capability.id) ? '#' + capability.command.join('-') : '')
+  );
+}
+function commandLink(capability) {
+  return '[' + capability.command.join(' ') + '](' + referenceLink(capability) + ')';
+}
+function domainText(value) {
+  return value
+    .replaceAll(/`hithink-finance-([a-z-]+)`/gu, (match, domain) =>
+      domainTitles[domain] ? '[' + domainTitles[domain] + '](' + domain + '.md)' : match,
+    )
+    .replaceAll('本 skill', '本领域')
+    .replaceAll('业务 skill', '业务领域说明');
+}
+function optionalSection(title, values) {
+  const content = values.filter(Boolean);
+  return content.length ? ['## ' + title, '', lines(content), ''].join('\n') : '';
+}
+function indicatorResult(id) {
+  if (!['fund.indicators-line', 'fund.indicators-table'].includes(id)) return undefined;
+  const line = id === 'fund.indicators-line';
+  return [
+    '画线和表格指标保留动态 JSON 原值。按请求的 index_id 与 indexes 元数据核对指标及口径；value_type 表示类型，单位以所选指标定义或明确元数据为准，无法确认时说明。',
+    '',
+    '### 返回字段',
+    '',
+    table([
+      ['字段', '类型', '语义'],
+      ['---', '---', '---'],
+      ['data.data', 'array', '按标的保存指标结果，合法空数组保留；数组元素可能为空。'],
+      [
+        'data.data[].thscode',
+        'string | null',
+        '完整标准代码；无法映射时保留 null 与原记录，不合并空代码。',
+      ],
+      ['data.data[].values', 'array', '该标的各项指标；通过 idx 对齐 indexes。'],
+      [
+        'data.data[].values[].idx',
+        'integer',
+        '指标位置标记，结合 indexes 与请求顺序核对，不作为 index_id 字符串。',
+      ],
+      [
+        line ? 'data.data[].values[].values' : 'data.data[].values[].value',
+        line ? 'array' : 'JSON',
+        line
+          ? '按时间轴位置保存原值；核对长度和位置后组成序列，保留字符串精度、null、复合值和空数组。'
+          : '动态指标原值，可能为数字、字符串、null 或复合 JSON。',
+      ],
+      ['data.indexes', 'array | null', '可选指标元数据；缺失时不能猜指标或单位。'],
+      ['data.indexes[].index_id', 'string', '所请求的指标标识。'],
+      ['data.indexes[].value_type', 'string', '值类型，不表示单位。'],
+      [
+        'data.indexes[].timestamp',
+        'integer | null',
+        '正值为 Unix 毫秒；0 和负值为位置选择，不能当日期转换。',
+      ],
+      ['data.indexes[].time_type', 'string', '指标时间类型。'],
+      ['data.indexes[].attribute', 'JSON', '指标附加属性，保持动态键与原值。'],
+      ...(line
+        ? [['data.time_range', 'array', 'Unix 毫秒时间轴，可含 null；与各指标 values 按位置核对。']]
+        : [
+            ['data.total', 'integer', '可选总量；与新增有效记录核对分页覆盖，重复页不重复计数。'],
+            [
+              'data.part_order_thscodes',
+              'array | null',
+              '可选局部排序代码，可含 null；保留顺序与位置。',
+            ],
+          ]),
+    ]),
+    '',
+    '### 业务数据示例（CLI data）',
+    '',
+    '以下展示固定结构；实际指标 ID 与值按所请求的指标返回。',
+    '',
+    '```json',
+    JSON.stringify(
+      line
+        ? {
+            time_range: [1735574400000, 1735660800000],
+            indexes: [{ index_id: 'requested_index', value_type: 'number' }],
+            data: [{ thscode: '510300.SH', values: [{ idx: 0, values: [1.02, null] }] }],
+          }
+        : {
+            total: 1,
+            indexes: [{ index_id: 'requested_index', value_type: 'number' }],
+            data: [{ thscode: '510300.SH', values: [{ idx: 0, value: 1.02 }] }],
+            part_order_thscodes: ['510300.SH'],
+          },
+      null,
+      2,
+    ),
+    '```',
+    '',
+  ].join('\n');
+}
+function resultSection(capability) {
+  const contract = resultContracts.get(capability.id) ?? indicatorResult(capability.id);
+  if (contract === undefined) return '';
+  const notes = {
+    'fund.returns': '近一年比较使用 year 字段；收益率按百分数原值交付，保留 null。',
+    'fund.drawdowns':
+      '比较近一年抗跌能力使用 year 字段；最大回撤为非负百分数原值，数值越小回撤越小，真实 0 保留，缺失值不补 0。',
+    'futures.basis-history':
+      '现货走势按记录日期比较同一现货指标的 spot_price；省略 spot_indicator_id 使用默认口径。按返回日期筛选所需区间，现货参考价不能替代企业实际采购报价。',
+  };
+  return ['## 结果与字段语义', '', contract, '', notes[capability.id] ?? '', ''].join('\n');
 }
 
 function lines(items) {
@@ -732,10 +861,6 @@ function requiredArgs(capability) {
     .filter((option) => option.required === true)
     .map((option) => optionValue(option.flags))
     .join(' ');
-}
-
-function schemaId(capability) {
-  return capability.id;
 }
 
 function windowText(window, id) {
@@ -793,8 +918,8 @@ function pagingText(paging, pagingEnd, id) {
   }[paging];
 }
 
-function optionRows(capability) {
-  const options = effectiveOptions(capability);
+function optionRows(capability, selectedOptions) {
+  const options = selectedOptions ?? effectiveOptions(capability);
   if (options.length === 0)
     return '| 参数 | 必填 | 说明 |\n| --- | --- | --- |\n| 无 | 否 | 运行前仍可用全局参数 `--format json`、`--db`；`--output` 不是全局参数。 |';
   return [
@@ -827,21 +952,24 @@ function localDetail(capability) {
 
 function referenceExamples(capability, exampleArgs, acceptsCodesFile) {
   const examples = [
-    `hithink-finance schema ${schemaId(capability)} --format json`,
-    `hithink-finance ${capability.command.join(' ')}${
-      exampleArgs === '' ? '' : ` ${exampleArgs}`
-    } --format json`,
+    'hithink-finance ' +
+      capability.command.join(' ') +
+      (exampleArgs === '' ? '' : ' ' + exampleArgs) +
+      ' --format json',
   ];
   if (acceptsCodesFile) {
-    const sharedRequired = capability.id.endsWith('-batch')
+    const required = capability.id.endsWith('-batch')
       ? capability.options
           .filter((option) => option.required === true && !option.flags.startsWith('--thscodes '))
           .map((option) => optionValue(option.flags))
           .join(' ')
       : '';
-    const suffix = sharedRequired ? ' ' + sharedRequired : '';
     examples.push(
-      `hithink-finance ${capability.command.join(' ')} --codes-file codes.txt${suffix} --output result.json --format json`,
+      'hithink-finance ' +
+        capability.command.join(' ') +
+        ' --codes-file codes.txt' +
+        (required ? ' ' + required : '') +
+        ' --output result.json --format json',
     );
   }
   return examples;
@@ -859,207 +987,157 @@ function batchSourceGuidance(capability, acceptsCodesFile) {
   return '如果需要多标的循环，逐批执行并记录每批参数；不要把完整结果塞进上下文。';
 }
 
-function referenceContent(capability) {
+function commandDetails(capability, options) {
   const isRemote = 'endpoint' in capability;
   const detail = localDetail(capability);
-  const exampleArgs = detail.exampleArgs ?? requiredArgs(capability);
+  let args = detail.exampleArgs ?? requiredArgs(capability);
+  if (
+    (capability.id.endsWith('-batch') ||
+      [
+        'fund.returns',
+        'fund.drawdowns',
+        'fund.nav-snapshot',
+        'fund.snapshot',
+        'special.anomaly-stock',
+        'valuation.snapshot',
+      ].includes(capability.id)) &&
+    !args.includes('--output ')
+  )
+    args += ' --output result.json';
   const acceptsCodesFile =
     isRemote &&
     capability.id !== 'valuation.snapshot' &&
     capability.options.some((option) => option.flags.startsWith('--thscodes '));
-  const examples = referenceExamples(capability, exampleArgs, acceptsCodesFile);
-  return `# \`${commandTitle(capability.command)}\`
-
-## 前置条件
-
-${lines([
-  '读取[本域入口](../SKILL.md)和本命令说明；需要认证、共用输出或维护指引时，再读取[共享规则](../../hithink-finance-shared/SKILL.md)。',
-  `首次执行或版本变化时用 \`hithink-finance schema ${schemaId(capability)} --format json\` 确认参数，未说明的组合规则再看命令 \`--help\`。`,
-  ...(isRemote && capability.id !== 'market.history'
-    ? ['远端调用先用 `auth status` 复用当前启用的 OAuth 或 API Key；首次登录默认推荐 OAuth。']
-    : []),
-  ...(detail.preconditions ?? []),
-])}
-
-## 命令
-
-\`\`\`bash
-${examples.join('\n')}
-\`\`\`
-
-${exampleArgs.includes("'{") || exampleArgs.includes("'[") ? 'JSON 参数作为单个字符串传给 CLI，CLI 负责 URL 编码。示例适用于 POSIX shell 和 PowerShell 7.3+ 的标准原生参数传递；其他执行器用参数数组或其原生引用方式。\n' : ''}
-
-## 参数选择策略
-
-${isRemote ? optionRows(capability) : lines(detail.parameters ?? ['读取 schema/help 后选择参数。'])}
-
-## 窗口与分页
-
-${isRemote ? lines([windowText(capability.window, capability.id), pagingText(capability.paging, capability.pagingEnd, capability.id)]) : lines(['本地命令按目标库执行；查询大结果使用 `db export` 或 `market panel --output`。'])}
-
-## 常见错误
-
-${lines([
-  ...(isRemote
+  const windows = isRemote
     ? [
-        '参数校验失败时按 `error.hint` 修正，不要猜字段名。',
-        '认证失败时先用 `auth status` 检查当前方式，再按 shared 的认证流程恢复。',
+        capability.window && capability.window !== 'none'
+          ? windowText(capability.window, capability.id)
+          : '',
+        capability.paging && capability.paging !== 'none'
+          ? pagingText(capability.paging, capability.pagingEnd, capability.id)
+          : '',
       ]
-    : []),
-  ...(detail.errors ?? []),
-])}
-
-## 批量操作说明
-
-${lines([
-  ...(capability.id.endsWith('-batch')
+    : [];
+  const batch = capability.id.endsWith('-batch')
     ? [
-        '每批最多 10 个原始代码；先检查上限再规范化、稳定去重，按服务返回顺序保留代码分组。',
-        'data.item 每组含 thscode、timestamp 和原记录数组；合法空组保留，无效标的由服务省略，调用成功时退出 0。CSV/NDJSON 每行导出一个代码分组。',
-        '每条命令发送一个批量查询；传输或业务错误由调用方处理。OAuth 仍沿用已确认鉴权拒绝后的单次凭据恢复。',
+        '每批最多 10 个原始代码；先检查上限再规范化和稳定去重。所有代码共享查询条件，超限时分批。',
+        'data.item 按代码分组，每组包含 thscode、timestamp 与 item 原记录数组；业务记录位于 data.item[].item。空组保留，无效标的由服务按契约省略，CSV/NDJSON 每行是一个代码分组。',
       ]
-    : []),
-  ...(capability.command[0] === 'data'
-    ? ['维护操作按目标库逐项执行，并检查每个结果。']
-    : ['批量或全量请求必须落盘，最终只报告路径、行数和窗口。']),
-  batchSourceGuidance(capability, acceptsCodesFile),
-])}
-`;
+    : [];
+  const guidance = batchSourceGuidance(capability, acceptsCodesFile);
+  if (acceptsCodesFile || ['fund.snapshot', 'valuation.snapshot'].includes(capability.id))
+    batch.push(guidance);
+  return [
+    optionalSection('特有前提', detail.preconditions ?? []),
+    '## 命令',
+    '',
+    '```bash',
+    ...referenceExamples(capability, args, acceptsCodesFile),
+    '```',
+    '',
+    '## 参数',
+    '',
+    isRemote ? optionRows(capability, options) : lines(detail.parameters ?? []),
+    '',
+    optionalSection('窗口与分页', windows),
+    resultSection(capability),
+    optionalSection('特有错误与验收', detail.errors ?? []),
+    optionalSection('批量与输入', batch),
+  ].join('\n');
+}
+function referenceContent(capability) {
+  return ['# `' + commandTitle(capability.command) + '`', '', commandDetails(capability)].join(
+    '\n',
+  );
+}
+function batchReferenceContent(ids) {
+  const single = skillCapabilities.find((item) => item.id === ids[0]);
+  const batch = skillCapabilities.find((item) => item.id === ids[1]);
+  const commonOptions = effectiveOptions(single).filter((option) =>
+    effectiveOptions(batch).some(
+      (candidate) => JSON.stringify(candidate) === JSON.stringify(option),
+    ),
+  );
+  const commonFlags = new Set(commonOptions.map(({ flags }) => flags));
+  const specific = (capability) =>
+    effectiveOptions(capability).filter(({ flags }) => !commonFlags.has(flags));
+  return [
+    '# ' + domainTitles[capDomain(batch)] + ' · ' + batch.command[1].replace('-batch', ''),
+    '',
+    '同一查询条件优先使用批量命令，支持一至十个代码；需要指定单条命令、单条响应结构或单条特有行为时使用同页单标的部分。',
+    '',
+    '<a id="' + batch.command.join('-') + '"></a>',
+    '## 批量请求：' + batch.command.join(' '),
+    '',
+    '共用选项见[共同参数](#shared-parameters)。',
+    '',
+    shiftHeadings(commandDetails(batch, specific(batch)), 1),
+    '<a id="' + single.command.join('-') + '"></a>',
+    '## 单标的请求：' + single.command.join(' '),
+    '',
+    '共用选项见[共同参数](#shared-parameters)。',
+    '',
+    shiftHeadings(commandDetails(single, specific(single)), 1),
+    '<a id="shared-parameters"></a>',
+    '## 共同参数',
+    '',
+    optionRows(batch, commonOptions),
+  ].join('\n');
 }
 
-function sharedSkillContent(name, config) {
-  return `---
-name: ${name}
-description: ${yamlString(config.description)}
----
-
-# ${name}
-
-${config.identity}
-
-## 前置条件表
-
-| 条件 | 操作 |
-| --- | --- |
-| 第一次接触此 CLI 或怀疑版本漂移 | 运行 \`hithink-finance version --format json\`；需要发现未知命令时再读取 \`capabilities\` |
-| 需要机器读取 | 始终加 \`--format json\` |
-| 结果可能很大 | 使用命令声明的 \`--output <path>\` 落盘；远端 stdout 只返回摘要 |
-| 需要远端同花顺金融数据服务 | 先用 \`auth status\` 复用当前有效凭据；首次登录默认推荐 OAuth |
-
-## 快速决策
-
-${table([['用户意图', '首选命令 / 路由'], ['---', '---'], ...config.decisions])}
-
-## 业务辅助选路
-
-明确的业务请求由宿主依据领域 Skill 的 description 直接选择。需要区分范围或选择其他业务域时，用下表补充定位；随后读取该领域 Skill 和目标命令 reference。
-
-${table([
-  ['任务范围', '领域 Skill'],
-  ['---', '---'],
-  ...Object.entries(domainConfigs)
-    .filter(([domain]) => domain !== 'shared')
-    .map(([domain, entry]) => [
-      entry.identity,
-      `[hithink-finance-${domain}](../hithink-finance-${domain}/SKILL.md)`,
-    ]),
-])}
-
-## References
-
-| 需要了解 | 读取 |
-| --- | --- |
-| JSON 输出、大结果、安全规则 | [global-rules.md](references/global-rules.md) |
-| 全局凭据、一次性迁移、配置 | [auth-and-config.md](references/auth-and-config.md) |
-| version、doctor、update、uninstall | [lifecycle.md](references/lifecycle.md) |
-| skills status/sync/remove | [skills-management.md](references/skills-management.md) |
-| 查询worker状态/停止、启动与失败处理 | [query-worker.md](references/query-worker.md) |
-
-## 权限表
-
-| 能力 | 凭据 |
-| --- | --- |
-| 本地 data/db/market panel | 本地读取和导出通常无需认证；远端初始化或同步使用当前有效凭据 |
-| symbol/market remote/special/ipo/news/financials/index/fund/futures/options/valuation | 使用当前启用的 OAuth 或 API Key |
-| skills/update/uninstall | 需要本机文件系统权限；不要写全局非 CLI 管理目录 |
-
-## 边界声明
-
-${lines(config.boundaries)}
-`;
+function sharedSkillContent() {
+  return [
+    '# 认证与维护',
+    '',
+    '按当前需要读取相应说明；通用执行规则集中在主入口。',
+    '',
+    '| 任务 | 文档 |',
+    '| --- | --- |',
+    '| 登录、凭据复用、恢复与配置 | [认证与配置](auth-and-config.md) |',
+    '| 版本、诊断、更新与卸载 | [生命周期](lifecycle.md) |',
+    '| Skills 绑定、修复、迁移与移除 | [Skills 管理](skills-management.md) |',
+    '| 完整输出格式、异常与大结果规则 | [全局规则](global-rules.md) |',
+    '| 查询 worker 状态与停止 | [查询 worker](query-worker.md) |',
+    '',
+  ].join('\n');
 }
-
-function helpCommandsFor(domain) {
-  if (domain === 'research' || domain === 'data') {
-    const commands = [
-      'hithink-finance data <command> --help',
-      'hithink-finance db <command> --help',
-    ];
-    if (domain === 'research') commands.push('hithink-finance market panel --help');
-    return commands;
+function domainSkillContent(domain, config, domainCapabilities) {
+  const rows = [];
+  for (const capability of domainCapabilities) {
+    const pair = batchGroup.get(capability.id);
+    if (pair && capability.id !== pair[1]) continue;
+    const links = pair
+      ? [...pair]
+          .reverse()
+          .map((id) => commandLink(skillCapabilities.find((item) => item.id === id)))
+          .join(' / ')
+      : commandLink(capability);
+    rows.push([links, pair ? '批量优先；单标的命令及差异见同页' : capability.description]);
   }
-  return [`hithink-finance ${domain === 'special-data' ? 'special' : domain} <command> --help`];
-}
-
-function domainSkillContent(domain, name, config, domainCapabilities) {
-  const shortcutRows = domainCapabilities.map((capability) => [
-    `[${capability.command.join(' ')}](references/${commandSlug(capability.command)})`,
-    'endpoint' in capability
-      ? capability.description
-      : (localDetail(capability).preconditions?.[0] ?? capability.description),
-  ]);
-  const referenceRows =
-    shortcutRows.length === 0
-      ? [
-          [
-            '[research-workflow.md](references/research-workflow.md)',
-            '组合 data/db/market panel 做中立研究数据准备',
-          ],
-        ]
-      : shortcutRows;
-  const nativeHelp = helpCommandsFor(domain);
-  return `---
-name: ${name}
-description: ${yamlString(config.description)}
----
-
-# ${name}
-
-${config.identity}
-
-## 前置条件表
-
-| 条件 | 操作 |
-| --- | --- |
-| 需要认证、共用输出或维护指引 | 按需读取 [共享规则](../hithink-finance-shared/SKILL.md)，同会话已加载内容可复用 |
-| 选定命令或版本变化 | 用目标 \`schema <id> --format json\` 核对参数；命令未知时再读取 \`capabilities\` |
-| 需要执行下表某个命令 | 先读取对应 reference 文件，不要只凭命令名猜参数 |
-| 全市场、分页、多标的或长区间 | 使用命令声明的 \`--output <path>\` 落盘，只报告摘要 |
-
-## 快速决策
-
-${table([['用户意图', '首选命令 / 路由'], ['---', '---'], ...config.decisions])}
-
-## Shortcuts
-
-| 命令 | 何时使用 |
-| --- | --- |
-${table(referenceRows)}
-
-## 原生命令与 schema
-
-\`\`\`bash
-hithink-finance capabilities --format json
-hithink-finance schema <capability-id> --format json
-${nativeHelp.join('\n')}
-\`\`\`
-
-schema 提供当前命令选项；reference 补充业务参数关系和验收方法。全局参数、凭据与输出约定见共享规则。
-
-## 边界声明
-
-${lines(config.boundaries)}
-`;
+  if (domain === 'research')
+    rows.push(['[研究流程](research-workflow.md)', '核验本地样本、迁移和质量后导出']);
+  return [
+    '# ' + domainTitles[domain],
+    '',
+    config.identity,
+    '',
+    '## 业务选路',
+    '',
+    table([
+      ['用户意图', '命令或下一步'],
+      ['---', '---'],
+      ...config.decisions.map(([intent, action]) => [intent, domainText(action)]),
+    ]),
+    '',
+    '## 命令入口',
+    '',
+    rows.map(([command, purpose]) => '- ' + command + '：' + purpose).join('\n'),
+    '',
+    '## 领域约束',
+    '',
+    lines(config.boundaries.map(domainText)),
+    '',
+  ].join('\n');
 }
 
 function researchReference() {
@@ -1067,9 +1145,8 @@ function researchReference() {
 
 ## 前置条件
 
-- 需要认证、共用输出或维护规则时，读取 [hithink-finance-shared](../../hithink-finance-shared/SKILL.md)。
 - 确认用户要的是中立研究数据、统计或可复现实证输入，不是投资建议。
-- 先用文件系统确认用户指定的数据库文件存在，并固定绝对路径。文件不存在时报告缺失；初始化由 data Skill 按用户授权执行。
+- 先用文件系统确认用户指定的数据库文件存在，并固定绝对路径。文件不存在时报告缺失；初始化由 data 领域说明 按用户授权执行。
 - 文件存在后运行带同一 \`--db\` 的 \`data status\`，再运行 \`data migrate\` 的默认计划。版本不兼容或 \`data.versions\` 非空时停止研究前置调用，说明需要迁移；计划不带 \`--apply\`。
 - 仅在迁移计划为空时运行 \`data validate\`。该命令会应用普通迁移，不能用于探测未知库。质量通过要求外层 \`ok=true\` 且 \`data.ok=true\`；否则读取 \`data.issues\` 的 code/count。
 
@@ -1104,7 +1181,7 @@ hithink-finance db export --db "<absolute-db-path>" --sql "<readonly sql>" --out
 ## 常见错误
 
 - 不要把相关性、排序或榜单解释成买卖建议。
-- 不要在研究 skill 中临时取实时榜单；切到对应业务 skill 后再把结果作为证据。
+- 不要在研究 skill 中临时取实时榜单；切到对应业务说明 后再把结果作为证据。
 - 研究 SQL 必须只读；需要表结构时通过 db query 查询 information_schema，db describe 会应用普通迁移。
 
 ## 批量操作说明
@@ -1114,39 +1191,135 @@ hithink-finance db export --db "<absolute-db-path>" --sql "<readonly sql>" --out
 `;
 }
 
-for (const domain of domainOrder) {
-  const config = domainConfigs[domain];
-  const name = `hithink-finance-${domain}`;
-  const directory = path.join(root, 'skills', name);
+const skillName = 'hithink-finance-cli';
+const skillDirectory = path.join(root, 'skills', skillName);
+for (const name of [...domainOrder.map((domain) => 'hithink-finance-' + domain), skillName]) {
+  const directory = path.resolve(root, 'skills', name);
+  if (path.dirname(directory) !== path.resolve(root, 'skills'))
+    throw new Error('Invalid generated Skill path.');
   await rm(directory, { recursive: true, force: true });
-  await mkdir(path.join(directory, 'references'), { recursive: true });
+}
+await mkdir(path.join(skillDirectory, 'references'), { recursive: true });
+const onboardingDirectory = path.resolve(import.meta.dirname, '../../skills/hithink-finance');
+const onboardingSkill = await readFile(path.join(onboardingDirectory, 'SKILL.md'), 'utf8');
+const brand = onboardingSkill
+  .slice(onboardingSkill.indexOf('## 品牌署名与客户端入口'), onboardingSkill.indexOf('## API 路由'))
+  .trim();
+if (!brand.startsWith('## 品牌署名与客户端入口')) throw new Error('Brand guidance is missing.');
+const clientCapabilities = (
+  await readFile(path.join(onboardingDirectory, 'references/client-only-capabilities.md'), 'utf8')
+).replaceAll(/\[([^[\]\n]+)\]\(api\/[^()\n]+\)/gu, '$1');
+await writeFormatted(
+  path.join(skillDirectory, 'references/client-only-capabilities.md'),
+  clientCapabilities,
+  'markdown',
+);
+const fastPaths = [
+  ['名称、简称或代码消歧', 'symbol.search'],
+  ['股票实时价格与涨跌', 'market.snapshot'],
+  ['同窗口多只股票历史 K 线', 'market.history-batch'],
+  ['基金近一年抗跌、最大回撤比较', 'fund.drawdowns'],
+  ['基金区间收益比较', 'fund.returns'],
+  ['指数成分股导出', 'index.constituents'],
+  [
+    '股票利润、资产负债与现金流对照',
+    'financials.income-batch',
+    'financials.balance-sheet-batch',
+    'financials.cash-flow-batch',
+  ],
+  [
+    '股票上涨原因：先核验行情，再结合当日解读与新闻，时间接近不能证明因果',
+    'market.snapshot',
+    'special.anomaly-stock',
+    'news.stock-timeline-list',
+  ],
+  ['铜等商品现货参考价走势：核对同一指标和日期，区分企业实际采购价', 'futures.basis-history'],
+  ['本地 SQL 只读查询与大结果导出', 'db.query', 'db.export'],
+  ['历史交易日涨停池', 'special.limit-up-pool'],
+];
+const directRows = fastPaths.map(([intent, ...ids]) => [
+  intent,
+  ids
+    .map((id) => {
+      const capability = skillCapabilities.find((item) => item.id === id);
+      return '[' + capability.command.join(' ') + '](references/' + referenceLink(capability) + ')';
+    })
+    .join('；'),
+]);
+const primarySkill = [
+  '---',
+  'name: ' + skillName,
+  'description: 通过 hithink-finance CLI 查询真实行情、财报、指数、基金、期货期权、新股和资讯，完成批量导出、本地数据研究以及 CLI 认证和 Skill 安装维护。适用于可执行 Shell 的 Agent；纯概念解释或仅改写已有材料通常无需取数。',
+  '---',
+  '',
+  '# 同花顺金融数据 CLI',
+  '',
+  '先按用户问题选择下表命令。已知命令直接读取 references/ 中用命令单词以连字符连接的同名文件；以 -batch 结尾的命令与对应单条命令合并在去掉 -batch 的文件中。无需先读领域首页；需要选择更多能力或核对领域约束时再读领域说明。',
+  '',
+  '## 执行规则',
+  '',
+  '- 首次使用或版本不明时运行 `hithink-finance version --format json`；首次执行目标命令或版本变化时核对参数；schema 参数使用子命令路径以点连接，例如 `hithink-finance schema fund.drawdowns --format json` 对应 fund drawdowns。目录合页不改变命令或 schema 标识。同版本已读契约可复用，未知命令才查 `capabilities`，组合规则不明再查 --help。',
+  '- 仅远端调用先用 `auth status --format json` 复用有效授权；缺失或失效按 [认证与配置](references/auth-and-config.md) 恢复，首次登录推荐 OAuth。本地只读查询无需远端认证。',
+  '- 同条件的多标的任务优先批量；单条/批量合页时先看批量部分。按各命令的原始代码上限分批，保持分页、记录、空值、返回分组及请求覆盖。用户指定单条命令或需要其特有行为时使用对应单条部分。',
+  '- 机器读取使用 `--format json`，成功同时检查退出码 0、ok=true 及业务覆盖；错误读取 error.code/hint。命令页示例展示 CLI data 内的业务数据，服务业务错误码如 1004 对应 CLI error.code=FUYAO_1004。真实数据不可用时报告原因，不用模拟数据替代。',
+  '- 多标的、全市场、长区间和分页全集落盘；--output 只用于声明它的命令，一次请求不自动翻页。保留 SQL、库路径、窗口和文件摘要；全局 --db 指定实际数据库。',
+  '- 结果代码为空仍保留记录；单位、时间、缺值和报告期按命令页的结果契约解释，不从参数 schema 猜返回字段。未声明的单位或统计边界保留不确定性，不自行换算或推定。复杂输出与错误细则见 [全局规则](references/global-rules.md)。',
+  '- 凭据不进入命令参数、日志或共享文件；只读任务使用 db query/export，迁移、修复和删除按用户授权执行。命令页仅保留其特有前提。',
+  '- 公开行情范围以当前能力清单为准：股票行情为 A 股，港股提供新股资料；确定的未来涨跌、交易操作不在本 Skill 能力内。只提供数据与中立分析。',
+  '',
+  '## 常用问题直达',
+  '',
+  directRows.map(([intent, links]) => '- **' + intent + '**：' + links).join('\n'),
+  '',
+  '## 其他领域入口',
+  '',
+  table([
+    ['领域', '按需读取'],
+    ['---', '---'],
+    ...domainOrder.map((domain) => [
+      domainTitles[domain],
+      '[' + domainTitles[domain] + '](references/' + domain + '.md)',
+    ]),
+  ]),
+  '',
+  '## 安装到当前 Agent',
+  '',
+  '默认链接到 ~/.agents/skills/ 和 ~/.workbuddy/skills/。Agent 安装 CLI 后，按自身实际目录调用 skills sync --agent <name>，自定义目录追加 --directory <absolute-path>；再用 skills status 验证。绑定会随升级更新，ready 表示文件有效，宿主可能仍需刷新或新建会话。详见 [Skills 管理](references/skills-management.md)。',
+  '',
+  brand,
+  '',
+].join('\n');
+await writeFormatted(path.join(skillDirectory, 'SKILL.md'), primarySkill, 'markdown');
+for (const domain of domainOrder) {
   const domainCapabilities = skillCapabilities.filter((item) => capDomain(item) === domain);
   await writeFormatted(
-    path.join(directory, 'SKILL.md'),
+    path.join(skillDirectory, 'references', domain + '.md'),
     domain === 'shared'
-      ? sharedSkillContent(name, config)
-      : domainSkillContent(domain, name, config, domainCapabilities),
+      ? sharedSkillContent()
+      : domainSkillContent(domain, domainConfigs[domain], domainCapabilities),
     'markdown',
   );
   if (domain === 'shared') {
     for (const [file, content] of Object.entries(sharedReferenceFiles))
-      await writeFormatted(path.join(directory, 'references', file), content, 'markdown');
+      await writeFormatted(path.join(skillDirectory, 'references', file), content, 'markdown');
   } else if (domain === 'research') {
     await writeFormatted(
-      path.join(directory, 'references', 'research-workflow.md'),
+      path.join(skillDirectory, 'references/research-workflow.md'),
       researchReference(),
       'markdown',
     );
   } else {
-    for (const capability of domainCapabilities)
+    for (const capability of domainCapabilities) {
+      const pair = batchGroup.get(capability.id);
+      if (pair && capability.id !== pair[0]) continue;
       await writeFormatted(
-        path.join(directory, 'references', commandSlug(capability.command)),
-        referenceContent(capability),
+        path.join(skillDirectory, 'references', referenceFile(capability)),
+        pair ? batchReferenceContent(pair) : referenceContent(capability),
         'markdown',
       );
+    }
   }
 }
-
 async function skillFiles(directory, current = directory) {
   const output = [];
   for (const entry of await readdir(current, { withFileTypes: true })) {

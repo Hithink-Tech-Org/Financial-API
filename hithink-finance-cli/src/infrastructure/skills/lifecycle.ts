@@ -1,19 +1,13 @@
 /**
- * Persistent, package-owned delivery of bundled Skills to supported Agents.
- *
- * Each Agent receives a directory link to one versioned shared content tree by
- * default. A target can explicitly opt into copied delivery when its client
- * cannot discover a directory link. The state file records only resources this
- * CLI owns, so unknown user files are never overwritten or removed.
+ * One bundled CLI Skill, delivered through a shared content tree and owned links.
+ * Version-one bindings are migrated once; modified or foreign paths stay intact.
  */
-
 import {
   cp,
   lstat,
   mkdir,
   readFile,
   readlink,
-  readdir,
   rename,
   rm,
   rmdir,
@@ -26,13 +20,10 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { withExclusiveDataLock } from '../filesystem/process-lock.js';
 import { writeJsonAtomic } from '../filesystem/atomic-file.js';
-import {
-  reconcileManagedSkills,
-  removeManagedSkills,
-  type ManagedSkillManifest,
-} from './manifest.js';
+import { removeManagedSkills, type ManagedSkillManifest } from './manifest.js';
 
 export const supportedSkillAgents = [
+  'universal',
   'codex',
   'claude-code',
   'cursor',
@@ -46,38 +37,49 @@ export const supportedSkillAgents = [
   'dsh',
 ] as const;
 export type SkillAgent = (typeof supportedSkillAgents)[number];
+export const defaultSkillAgents: readonly SkillAgent[] = ['universal', 'workbuddy'];
 type Delivery = 'link' | 'copy';
-type StrategyMode = 'auto' | 'specified' | 'disabled';
-
 export interface SkillsLifecyclePaths {
   configDir: string;
   dataDir: string;
   stateDir: string;
 }
-
-interface TargetRecord {
-  directory?: string;
-  delivery: Delivery;
-  /** Manifest from the last successful target sync; it defines our ownership boundary. */
-  manifest?: ManagedSkillManifest;
-  /** DSH homes can change between processes using the same CLI configuration. */
-  installations?: InstalledTarget[];
-}
-
 interface InstalledTarget {
   directory: string;
   delivery: Delivery;
   manifest: ManagedSkillManifest;
 }
-
+interface TargetRecord {
+  directory?: string;
+  delivery: Delivery;
+  manifest?: ManagedSkillManifest;
+  installations?: InstalledTarget[];
+}
+interface LegacyTarget extends InstalledTarget {
+  name: SkillAgent;
+  manifestFile?: string;
+}
+interface Migration {
+  pending: LegacyTarget[];
+  rebind: SkillAgent[];
+  completed: boolean;
+  notified: boolean;
+}
 interface LifecycleState {
-  version: 1;
-  mode: StrategyMode;
+  version: 2;
+  mode: 'default' | 'disabled';
   explicit: SkillAgent[];
   excluded: SkillAgent[];
   targets: Partial<Record<SkillAgent, TargetRecord>>;
+  migration?: Migration;
 }
-
+interface LegacyState {
+  version: 1;
+  mode: 'auto' | 'specified' | 'disabled';
+  explicit: SkillAgent[];
+  excluded: SkillAgent[];
+  targets: LifecycleState['targets'];
+}
 export interface LifecycleTargetStatus {
   name: SkillAgent;
   directory: string;
@@ -85,62 +87,53 @@ export interface LifecycleTargetStatus {
   status: 'ready' | 'waiting' | 'missing' | 'conflict' | 'failed' | 'removed';
   detail?: string;
 }
-
 export interface LifecycleStatus {
   targetsVerified: boolean;
   targetStatus: 'ready' | 'attention-required' | 'not-verified';
   strategy: Pick<LifecycleState, 'mode' | 'explicit' | 'excluded'>;
   content: { directory: string; available: boolean; cliVersion: string };
   targets: LifecycleTargetStatus[];
+  migration?: {
+    completed: boolean;
+    pending: number;
+    rebind: SkillAgent[];
+    notice: string;
+    pendingTargets: Array<{ name: SkillAgent; directory: string }>;
+  };
 }
-
 export interface LifecycleSyncOptions {
   homeDir?: string;
   agents?: SkillAgent[];
-  auto?: boolean;
   directory?: string;
-  copy?: boolean;
-  /** A user-invoked sync re-enables a previously disabled strategy. */
   reactivate?: boolean;
-  /** Installation lifecycle variables replace rather than append the saved policy. */
-  replace?: boolean;
+  acknowledgeMigration?: boolean;
 }
-
 export interface LifecycleRemoveOptions {
   homeDir?: string;
   agents?: SkillAgent[];
 }
-
 const STATE_FILE = 'skills-targets.json';
-const CONTENT_DIRECTORY = 'skills';
-const CURRENT_CONTENT = 'current';
-
 function emptyState(): LifecycleState {
-  return { version: 1, mode: 'auto', explicit: [], excluded: [], targets: {} };
+  return { version: 2, mode: 'default', explicit: [], excluded: [], targets: {} };
 }
-
 function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
 }
-
 function isSkillAgent(value: string): value is SkillAgent {
   return (supportedSkillAgents as readonly string[]).includes(value);
 }
-
 function assertAgentList(agents: readonly string[]): asserts agents is SkillAgent[] {
-  const unknown = agents.filter((agent) => !isSkillAgent(agent));
-  if (unknown.length > 0)
-    throw new Error(
-      `Unknown Agent target: ${unknown.join(', ')}. Available: ${supportedSkillAgents.join(', ')}.`,
-    );
+  if (!agents.every(isSkillAgent))
+    throw new Error('Unknown Agent target. Choose: ' + supportedSkillAgents.join(', '));
 }
-
 function stateFile(paths: SkillsLifecyclePaths): string {
   return path.join(paths.configDir, STATE_FILE);
 }
-
 function contentRoot(paths: SkillsLifecyclePaths): string {
-  return path.join(paths.dataDir, CONTENT_DIRECTORY, CURRENT_CONTENT);
+  return path.join(paths.dataDir, 'skills', 'cli');
+}
+function legacyContentRoot(paths: SkillsLifecyclePaths): string {
+  return path.join(paths.dataDir, 'skills', 'current');
 }
 
 function isManagedManifest(value: unknown): value is ManagedSkillManifest {
@@ -166,79 +159,10 @@ function isManagedManifest(value: unknown): value is ManagedSkillManifest {
   );
 }
 
-function isInstalledTarget(value: unknown): value is InstalledTarget {
-  if (value === null || typeof value !== 'object') return false;
-  const candidate = value as Partial<InstalledTarget>;
-  return (
-    typeof candidate.directory === 'string' &&
-    path.isAbsolute(candidate.directory) &&
-    (candidate.delivery === 'link' || candidate.delivery === 'copy') &&
-    isManagedManifest(candidate.manifest)
-  );
-}
-
-function isTargetRecord(value: unknown): value is TargetRecord {
-  if (value === null || typeof value !== 'object') return false;
-  const target = value as Partial<TargetRecord>;
-  if (!['link', 'copy'].includes(target.delivery ?? '')) return false;
-  if (target.manifest !== undefined && !isManagedManifest(target.manifest)) return false;
-  if (
-    target.installations !== undefined &&
-    (!Array.isArray(target.installations) || !target.installations.every(isInstalledTarget))
-  )
-    return false;
-  return (
-    target.directory === undefined ||
-    (typeof target.directory === 'string' && path.isAbsolute(target.directory))
-  );
-}
-
-function asState(value: unknown): LifecycleState | undefined {
-  if (value === null || typeof value !== 'object') return undefined;
-  const candidate = value as Partial<LifecycleState>;
-  if (candidate.version !== 1 || !['auto', 'specified', 'disabled'].includes(candidate.mode ?? ''))
-    return undefined;
-  if (
-    !Array.isArray(candidate.explicit) ||
-    !Array.isArray(candidate.excluded) ||
-    candidate.targets === null ||
-    typeof candidate.targets !== 'object'
-  )
-    return undefined;
-  if (
-    ![...candidate.explicit, ...candidate.excluded].every(
-      (agent) => typeof agent === 'string' && isSkillAgent(agent),
-    )
-  )
-    return undefined;
-  for (const [agent, record] of Object.entries(candidate.targets))
-    if (!isSkillAgent(agent) || !isTargetRecord(record)) return undefined;
-  return {
-    version: 1,
-    mode: candidate.mode as StrategyMode,
-    explicit: unique(candidate.explicit as SkillAgent[]),
-    excluded: unique(candidate.excluded as SkillAgent[]),
-    targets: candidate.targets as LifecycleState['targets'],
-  };
-}
-
-async function readState(paths: SkillsLifecyclePaths): Promise<LifecycleState> {
-  try {
-    const parsed = asState(JSON.parse(await readFile(stateFile(paths), 'utf8')));
-    if (parsed === undefined) throw new Error('invalid Skills target state');
-    return parsed;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyState();
-    throw error;
-  }
-}
-
-async function writeState(paths: SkillsLifecyclePaths, state: LifecycleState): Promise<void> {
-  await writeJsonAtomic(stateFile(paths), state);
-}
-
 function clientRoot(agent: SkillAgent, homeDir: string): string {
   switch (agent) {
+    case 'universal':
+      return path.join(homeDir, '.agents');
     case 'opencode':
       return process.platform === 'win32'
         ? path.join(process.env.APPDATA ?? path.join(homeDir, 'AppData', 'Roaming'), 'opencode')
@@ -285,43 +209,6 @@ async function directoryExists(directory: string): Promise<boolean> {
   }
 }
 
-/** A bare historical `skills` directory is not enough evidence for auto discovery. */
-async function detected(agent: SkillAgent, homeDir: string): Promise<boolean> {
-  const root = clientRoot(agent, homeDir);
-  if (!(await directoryExists(root))) return false;
-  const entries = await readdir(root);
-  return entries.some((entry) => entry !== 'skills');
-}
-
-function selected(state: LifecycleState, detectedAgents: readonly SkillAgent[]): SkillAgent[] {
-  if (state.mode === 'disabled') return [];
-  const base = state.mode === 'auto' ? [...detectedAgents, ...state.explicit] : state.explicit;
-  return unique(base).filter((agent) => !state.excluded.includes(agent));
-}
-
-function targetDirectory(state: LifecycleState, agent: SkillAgent, homeDir: string): string {
-  return state.targets[agent]?.directory ?? defaultSkillsRoot(agent, homeDir);
-}
-
-function targetTrustedRoot(
-  agent: SkillAgent,
-  directory: string,
-  homeDir: string,
-  configuredDirectory: string | undefined,
-): string {
-  const dshOverride =
-    agent === 'dsh' && path.relative(path.join(homeDir, '.dsh', 'skills'), directory) !== '';
-  return configuredDirectory !== undefined || dshOverride ? path.parse(directory).root : homeDir;
-}
-
-async function readManifest(packageRoot: string): Promise<ManagedSkillManifest> {
-  const value: unknown = JSON.parse(
-    await readFile(path.join(packageRoot, 'skills', 'manifest.json'), 'utf8'),
-  );
-  if (!isManagedManifest(value)) throw new Error('Bundled Skills manifest is invalid.');
-  return value;
-}
-
 async function verifyContent(root: string, manifest: ManagedSkillManifest): Promise<void> {
   for (const [relative, expected] of Object.entries(manifest.files)) {
     const content = await readFile(path.join(root, ...relative.split('/')));
@@ -330,30 +217,6 @@ async function verifyContent(root: string, manifest: ManagedSkillManifest): Prom
       .digest('hex');
     if (actual !== expected)
       throw new Error(`Skills content does not match the bundled manifest: ${relative}`);
-  }
-}
-
-async function legacyManifestMatches(
-  root: string,
-  manifest: ManagedSkillManifest,
-): Promise<boolean> {
-  try {
-    for (const [relative, expected] of Object.entries(manifest.files)) {
-      const content = await readFile(path.join(root, ...relative.split('/')));
-      if (createHash('sha256').update(content).digest('hex') !== expected) return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function assertDirectoryNotLink(directory: string): Promise<void> {
-  try {
-    if ((await lstat(directory)).isSymbolicLink())
-      throw new Error(`Refusing to manage a Skills root through a symbolic link: ${directory}`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 }
 
@@ -448,25 +311,6 @@ async function removeOwnedLink(destination: string, source: string): Promise<boo
   return ownership !== 'conflict';
 }
 
-function legacyManifestFile(agent: SkillAgent, homeDir: string): string {
-  return path.join(clientRoot(agent, homeDir), '.hithink-finance-cli-skills-manifest.json');
-}
-
-async function readLegacyManifest(
-  agent: SkillAgent,
-  homeDir: string,
-): Promise<ManagedSkillManifest | undefined> {
-  try {
-    const value: unknown = JSON.parse(await readFile(legacyManifestFile(agent, homeDir), 'utf8'));
-    if (!isManagedManifest(value))
-      throw new Error(`Legacy Skills manifest is invalid for ${agent}.`);
-    return value;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  }
-}
-
 async function removeEmptyLegacyDirectories(
   directory: string,
   manifest: ManagedSkillManifest,
@@ -486,608 +330,745 @@ async function removeEmptyLegacyDirectories(
     });
 }
 
-/** Converts only a verified legacy WorkBuddy/QClaw copy into the new shared-link delivery. */
-async function migrateLegacyCopy(
-  agent: SkillAgent,
-  homeDir: string,
-  directory: string,
-): Promise<'none' | 'migrated' | 'conflict'> {
-  if (agent !== 'workbuddy' && agent !== 'qclaw') return 'none';
-  const legacy = await readLegacyManifest(agent, homeDir);
-  if (legacy === undefined) return 'none';
-  await assertDirectoryNotLink(clientRoot(agent, homeDir));
-  if (!(await legacyManifestMatches(directory, legacy))) return 'conflict';
-  await removeManagedSkills(directory, legacy);
-  await removeEmptyLegacyDirectories(directory, legacy);
-  await rm(legacyManifestFile(agent, homeDir), { force: true });
-  return 'migrated';
-}
-
-interface TargetSyncResult {
-  status: LifecycleTargetStatus;
-  record?: TargetRecord;
-  residual?: InstalledTarget;
-}
-
-async function unownedCopyPath(
-  directory: string,
-  manifest: ManagedSkillManifest,
-  previous: ManagedSkillManifest | undefined,
-): Promise<string | undefined> {
-  const skillNames = unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!));
-  const managedNames = new Set(
-    Object.keys(previous?.files ?? {}).map((file) => file.split('/')[0]!),
+function validInstallation(value: unknown): value is InstalledTarget {
+  if (value === null || typeof value !== 'object') return false;
+  const entry = value as Partial<InstalledTarget>;
+  return (
+    typeof entry.directory === 'string' &&
+    path.isAbsolute(entry.directory) &&
+    (entry.delivery === 'link' || entry.delivery === 'copy') &&
+    isManagedManifest(entry.manifest)
   );
-  for (const name of skillNames) {
-    if (managedNames.has(name)) continue;
-    const destination = path.join(directory, name);
-    try {
-      await lstat(destination);
-      return destination;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+}
+function validRecord(value: unknown): value is TargetRecord {
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Partial<TargetRecord>;
+  return (
+    (record.delivery === 'link' || record.delivery === 'copy') &&
+    (record.directory === undefined ||
+      (typeof record.directory === 'string' && path.isAbsolute(record.directory))) &&
+    (record.manifest === undefined || isManagedManifest(record.manifest)) &&
+    (record.installations === undefined ||
+      (Array.isArray(record.installations) && record.installations.every(validInstallation)))
+  );
+}
+function parseState(value: unknown): LifecycleState | LegacyState {
+  if (value === null || typeof value !== 'object') throw new Error('Invalid Skills target state.');
+  const state = value as LifecycleState | LegacyState;
+  if (
+    (state.version !== 1 && state.version !== 2) ||
+    !(state.version === 1 ? ['auto', 'specified', 'disabled'] : ['default', 'disabled']).includes(
+      state.mode,
+    ) ||
+    !Array.isArray(state.explicit) ||
+    !state.explicit.every(isSkillAgent) ||
+    !Array.isArray(state.excluded) ||
+    !state.excluded.every(isSkillAgent) ||
+    state.targets === null ||
+    typeof state.targets !== 'object' ||
+    !Object.entries(state.targets).every(
+      ([agent, record]) => isSkillAgent(agent) && validRecord(record),
+    )
+  ) {
+    throw new Error('Invalid Skills target state; existing content is preserved.');
+  }
+  if (state.version === 2 && state.migration !== undefined) {
+    const migration = state.migration;
+    if (
+      !Array.isArray(migration.pending) ||
+      !migration.pending.every(
+        (entry) =>
+          validInstallation(entry) &&
+          isSkillAgent(entry.name) &&
+          (entry.manifestFile === undefined || typeof entry.manifestFile === 'string'),
+      ) ||
+      !Array.isArray(migration.rebind) ||
+      !migration.rebind.every(isSkillAgent) ||
+      typeof migration.completed !== 'boolean' ||
+      typeof migration.notified !== 'boolean'
+    ) {
+      throw new Error('Invalid Skills migration state.');
     }
   }
-  return undefined;
+  return state;
 }
-
-async function ownedCopyLinks(
-  directory: string,
-  source: string,
-  files: string[],
-  previous: ManagedSkillManifest | undefined,
-): Promise<string[]> {
-  const owned: string[] = [];
-  if (previous !== undefined)
-    for (const name of unique(files.map((file) => file.split('/')[0]!)))
-      if ((await linkOwnership(path.join(directory, name), path.join(source, name))) === 'owned')
-        owned.push(name);
-  return owned;
-}
-
-async function syncCopiedTarget(
-  agent: SkillAgent,
-  record: TargetRecord,
-  directory: string,
-  source: string,
-  manifest: ManagedSkillManifest,
-): Promise<TargetSyncResult> {
-  const previous =
-    agent === 'dsh' || record.installations !== undefined
-      ? record.installations?.find((entry) => path.relative(entry.directory, directory) === '')
-          ?.manifest
-      : record.manifest;
-  const conflict = await unownedCopyPath(directory, manifest, previous);
-  if (conflict !== undefined)
-    return {
-      status: {
-        name: agent,
-        directory,
-        delivery: 'copy',
-        status: 'conflict',
-        detail: `User-owned path exists: ${conflict}`,
-      },
-    };
-  const files = [
-    ...new Set([...Object.keys(manifest.files), ...Object.keys(previous?.files ?? {})]),
-  ];
-  const ownedLinks = await ownedCopyLinks(directory, source, files, previous);
-  // Check all other paths before replacing any verified CLI-owned directory link.
-  await assertNoSymbolicLinks(
-    directory,
-    files.filter((file) => !ownedLinks.includes(file.split('/')[0]!)),
-  );
-  for (const name of ownedLinks)
-    await removeOwnedLink(path.join(directory, name), path.join(source, name));
-  await assertNoSymbolicLinks(directory, [
-    ...Object.keys(manifest.files),
-    ...Object.keys(previous?.files ?? {}),
-  ]);
-  await reconcileManagedSkills(source, directory, manifest, previous);
-  await verifyContent(directory, manifest);
-  return {
-    status: { name: agent, directory, delivery: 'copy', status: 'ready' },
-    record: { ...record, manifest },
-  };
-}
-
-async function syncLinkedTarget(
-  agent: SkillAgent,
-  record: TargetRecord,
-  homeDir: string,
-  directory: string,
-  source: string,
-  manifest: ManagedSkillManifest,
-  createdLinks: string[],
-): Promise<TargetSyncResult> {
-  if ((await migrateLegacyCopy(agent, homeDir, directory)) === 'conflict')
-    return {
-      status: {
-        name: agent,
-        directory,
-        delivery: 'link',
-        status: 'conflict',
-        detail:
-          'Legacy CLI-managed copy has been modified; use --copy to retain it or resolve the conflict.',
-      },
-    };
-  const missing: string[] = [];
-  for (const name of unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!))) {
-    const destination = path.join(directory, name);
-    const ownership = await linkOwnership(destination, path.join(source, name));
-    if (ownership === 'conflict')
-      return {
-        status: {
-          name: agent,
-          directory,
-          delivery: 'link',
-          status: 'conflict',
-          detail: `User-owned path exists: ${destination}`,
-        },
-      };
-    if (ownership === 'missing') missing.push(name);
-  }
-  for (const name of missing) {
-    await symlink(
-      path.join(source, name),
-      path.join(directory, name),
-      process.platform === 'win32' ? 'junction' : 'dir',
-    );
-    createdLinks.push(name);
-  }
-  await verifyTarget(directory, 'link', source, manifest);
-  return {
-    status: { name: agent, directory, delivery: 'link', status: 'ready' },
-    record: { ...record, manifest },
-  };
-}
-
-async function rollbackCreatedLinks(
-  createdLinks: string[],
-  directory: string,
-  source: string,
-  trustedRoot: string,
-): Promise<Set<string>> {
-  const remaining = new Set<string>();
-  createdLinks.reverse();
-  for (const name of createdLinks) {
-    try {
-      await assertTargetPathNotLinked(directory, trustedRoot);
-      await removeOwnedLink(path.join(directory, name), path.join(source, name));
-    } catch {
-      remaining.add(name);
-    }
-  }
-  return remaining;
-}
-
-async function syncTarget(
-  agent: SkillAgent,
-  state: LifecycleState,
-  homeDir: string,
-  source: string,
-  manifest: ManagedSkillManifest,
-): Promise<TargetSyncResult> {
-  const record = state.targets[agent] ?? { delivery: 'link' as const };
-  const directory = targetDirectory(state, agent, homeDir);
-  const trustedRoot = targetTrustedRoot(agent, directory, homeDir, record.directory);
-  const createdLinks: string[] = [];
+async function readState(paths: SkillsLifecyclePaths): Promise<LifecycleState | LegacyState> {
   try {
-    await assertTargetPathNotLinked(directory, trustedRoot);
-    await mkdir(directory, { recursive: true });
-    await assertTargetPathNotLinked(directory, trustedRoot);
-    if (record.delivery === 'copy')
-      return await syncCopiedTarget(agent, record, directory, source, manifest);
-    return await syncLinkedTarget(
-      agent,
-      record,
-      homeDir,
-      directory,
-      source,
-      manifest,
-      createdLinks,
-    );
+    return parseState(JSON.parse(await readFile(stateFile(paths), 'utf8')));
   } catch (error) {
-    const remaining = await rollbackCreatedLinks(createdLinks, directory, source, trustedRoot);
-    let detail = error instanceof Error ? error.message : String(error);
-    let residual: InstalledTarget | undefined;
-    if (remaining.size > 0) {
-      detail += ` Could not roll back managed links: ${[...remaining].join(', ')}.`;
-      residual = {
-        directory,
-        delivery: 'link',
-        manifest: {
-          ...manifest,
-          files: Object.fromEntries(
-            Object.entries(manifest.files).filter(([file]) => remaining.has(file.split('/')[0]!)),
-          ),
-        },
-      };
-    }
-    return {
-      status: {
-        name: agent,
-        directory,
-        delivery: record.delivery,
-        status: 'failed',
-        detail,
-      },
-      ...(residual === undefined ? {} : { residual }),
-    };
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyState();
+    throw error;
   }
 }
-
-async function verifyTarget(
+async function writeState(paths: SkillsLifecyclePaths, state: LifecycleState): Promise<void> {
+  await writeJsonAtomic(stateFile(paths), state);
+}
+function installations(record: TargetRecord, directory: string): InstalledTarget[] {
+  return (
+    record.installations ??
+    (record.manifest === undefined
+      ? []
+      : [{ directory, delivery: record.delivery, manifest: record.manifest }])
+  );
+}
+async function readManifest(packageRoot: string): Promise<ManagedSkillManifest> {
+  const manifest: unknown = JSON.parse(
+    await readFile(path.join(packageRoot, 'skills', 'manifest.json'), 'utf8'),
+  );
+  if (!isManagedManifest(manifest)) throw new Error('Bundled Skills manifest is invalid.');
+  return manifest;
+}
+function selected(state: LifecycleState): SkillAgent[] {
+  return state.mode === 'disabled'
+    ? []
+    : unique([...defaultSkillAgents, ...state.explicit]).filter(
+        (agent) => !state.excluded.includes(agent),
+      );
+}
+function targetDirectory(state: LifecycleState, agent: SkillAgent, homeDir: string): string {
+  return state.targets[agent]?.directory ?? defaultSkillsRoot(agent, homeDir);
+}
+function targetTrustedRoot(
+  agent: SkillAgent,
   directory: string,
-  delivery: Delivery,
-  source: string,
-  manifest: ManagedSkillManifest,
-): Promise<void> {
-  if (delivery === 'link') {
-    for (const name of unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!))) {
-      const destination = path.join(directory, name);
-      const info = await lstat(destination);
-      if (!info.isSymbolicLink())
-        throw new Error(`Expected a managed directory link: ${destination}`);
-      const resolved = path.resolve(path.dirname(destination), await readlink(destination));
-      if (path.normalize(resolved) !== path.normalize(path.join(source, name)))
-        throw new Error(`Managed directory link points to unexpected content: ${destination}`);
-    }
-  } else {
-    await assertNoSymbolicLinks(directory, Object.keys(manifest.files));
-  }
-  await verifyContent(directory, manifest);
+  homeDir: string,
+  configuredDirectory: string | undefined,
+): string {
+  const dshOverride =
+    agent === 'dsh' && path.relative(path.join(homeDir, '.dsh', 'skills'), directory) !== '';
+  return configuredDirectory !== undefined || dshOverride ? path.parse(directory).root : homeDir;
 }
-
-function validateSyncOptions(agents: SkillAgent[], options: LifecycleSyncOptions): void {
+function validateSyncOptions(options: LifecycleSyncOptions): void {
+  const agents = options.agents ?? [];
   assertAgentList(agents);
-  if (options.auto === true && agents.length > 0)
-    throw new Error('auto cannot be combined with named Agent targets.');
   if (
     options.directory !== undefined &&
-    (agents.length !== 1 || options.auto === true || !path.isAbsolute(options.directory))
+    (agents.length !== 1 || !path.isAbsolute(options.directory))
   )
     throw new Error('--directory requires exactly one named Agent and an absolute path.');
-  if (options.copy === true && agents.length === 0)
-    throw new Error('--copy requires one or more named Agent targets.');
 }
-
-function selectExplicitAgents(
+function applySyncOptions(
   state: LifecycleState,
-  agents: SkillAgent[],
   options: LifecycleSyncOptions,
+  homeDir: string,
 ): void {
-  if (state.mode !== 'auto') state.mode = 'specified';
-  state.explicit = options.replace === true ? agents : unique([...state.explicit, ...agents]);
+  const agents = options.agents ?? [];
+  if (options.reactivate === true || agents.length > 0) {
+    if (state.mode === 'disabled' && agents.length === 0) state.excluded = [];
+    state.mode = 'default';
+  }
+  state.explicit = unique([...state.explicit, ...agents]);
+  if (state.migration !== undefined)
+    state.migration.rebind = state.migration.rebind.filter((agent) => !agents.includes(agent));
   state.excluded = state.excluded.filter((agent) => !agents.includes(agent));
   for (const agent of agents)
     state.targets[agent] = {
       ...(state.targets[agent] ?? { delivery: 'link' }),
-      ...(options.directory === undefined ? {} : { directory: options.directory }),
-      ...(options.copy === true ? { delivery: 'copy' } : {}),
+      directory:
+        options.directory ?? state.targets[agent]?.directory ?? defaultSkillsRoot(agent, homeDir),
+      delivery: 'link',
     };
 }
-
-function applySyncOptions(state: LifecycleState, options: LifecycleSyncOptions): LifecycleState {
-  const agents = options.agents ?? [];
-  const wasDisabled = state.mode === 'disabled';
-  validateSyncOptions(agents, options);
-  if (options.replace === true) {
-    state.mode = options.auto === true ? 'auto' : 'specified';
-    state.explicit = agents;
-    state.excluded = [];
-  } else if (options.auto === true || (options.reactivate === true && wasDisabled)) {
-    state.mode = 'auto';
-    if (options.reactivate === true && wasDisabled && agents.length === 0) state.excluded = [];
+function upgradedLegacyState(previous: LegacyState, homeDir: string): LifecycleState {
+  return {
+    ...emptyState(),
+    mode: previous.mode === 'disabled' ? 'disabled' : 'default',
+    excluded: previous.excluded,
+    migration: {
+      pending: Object.entries(previous.targets).flatMap(([name, record]) =>
+        installations(
+          record!,
+          record!.directory ?? defaultSkillsRoot(name as SkillAgent, homeDir),
+        ).map((entry) => ({ ...entry, name: name as SkillAgent })),
+      ),
+      rebind: unique([
+        ...previous.explicit,
+        ...(Object.keys(previous.targets) as SkillAgent[]),
+      ]).filter((agent) => !defaultSkillAgents.includes(agent)),
+      completed: false,
+      notified: false,
+    },
+  };
+}
+async function dedicatedLegacyTarget(
+  name: 'workbuddy' | 'qclaw',
+  homeDir: string,
+): Promise<LegacyTarget | undefined> {
+  const directory = defaultSkillsRoot(name, homeDir);
+  const manifestFile = path.join(
+    clientRoot(name, homeDir),
+    '.hithink-finance-cli-skills-manifest.json',
+  );
+  await assertTargetPathNotLinked(directory, homeDir);
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
   }
-  if (agents.length > 0) selectExplicitAgents(state, agents, options);
+  if (!isManagedManifest(manifest))
+    throw new Error('Invalid legacy Skills ownership manifest: ' + manifestFile);
+  return { name, directory, delivery: 'copy', manifest, manifestFile };
+}
+async function prepareMigration(
+  previous: LifecycleState | LegacyState,
+  paths: SkillsLifecyclePaths,
+  homeDir: string,
+): Promise<LifecycleState> {
+  const state = previous.version === 2 ? previous : upgradedLegacyState(previous, homeDir);
+  if (state.migration?.completed !== true) {
+    for (const name of ['workbuddy', 'qclaw'] as const) {
+      const entry = await dedicatedLegacyTarget(name, homeDir);
+      if (entry === undefined) continue;
+      state.migration ??= { pending: [], rebind: [], completed: false, notified: false };
+      if (
+        !state.migration.pending.some(
+          (pending) => path.relative(pending.directory, entry.directory) === '',
+        )
+      )
+        state.migration.pending.push(entry);
+      if (!defaultSkillAgents.includes(name))
+        state.migration.rebind = unique([...state.migration.rebind, name]);
+    }
+  }
+  await writeState(paths, state);
   return state;
 }
 
-function rememberInstallation(
-  record: TargetRecord,
-  fallbackDirectory: string,
-  installation: InstalledTarget,
-  partial = false,
-): TargetRecord {
-  const { manifest, installations, ...settings } = record;
-  const known =
-    installations ??
-    (manifest === undefined
-      ? []
-      : [{ directory: fallbackDirectory, delivery: record.delivery, manifest }]);
-  const retained = known.filter(
-    (entry) => path.relative(entry.directory, installation.directory) !== '',
-  );
-  if (partial) {
-    const previous = known.find(
-      (entry) => path.relative(entry.directory, installation.directory) === '',
-    );
-    installation = {
-      ...installation,
-      manifest: {
-        ...installation.manifest,
-        files: { ...previous?.manifest.files, ...installation.manifest.files },
-      },
+async function verifyTarget(
+  directory: string,
+  source: string,
+  manifest: ManagedSkillManifest,
+): Promise<void> {
+  for (const name of unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!))) {
+    await lstat(path.join(directory, name));
+    if ((await linkOwnership(path.join(directory, name), path.join(source, name))) !== 'owned')
+      throw new Error('Expected a managed directory link: ' + path.join(directory, name));
+  }
+  await verifyContent(directory, manifest);
+}
+interface TargetSyncResult {
+  status: LifecycleTargetStatus;
+  residual?: ManagedSkillManifest;
+}
+async function rollbackLinks(
+  names: string[],
+  directory: string,
+  source: string,
+  trustedRoot: string,
+): Promise<string[]> {
+  const remaining: string[] = [];
+  names.reverse();
+  for (const name of names) {
+    try {
+      await assertTargetPathNotLinked(directory, trustedRoot);
+      if (!(await removeOwnedLink(path.join(directory, name), path.join(source, name))))
+        remaining.push(name);
+    } catch {
+      remaining.push(name);
+    }
+  }
+  return remaining;
+}
+async function planLinks(
+  directory: string,
+  source: string,
+  manifest: ManagedSkillManifest,
+): Promise<{ missing: string[]; conflict?: string }> {
+  const missing: string[] = [];
+  for (const name of unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!))) {
+    const ownership = await linkOwnership(path.join(directory, name), path.join(source, name));
+    if (ownership === 'conflict') return { missing, conflict: path.join(directory, name) };
+    if (ownership === 'missing') missing.push(name);
+  }
+  return { missing };
+}
+async function syncTarget(
+  agent: SkillAgent,
+  directory: string,
+  source: string,
+  manifest: ManagedSkillManifest,
+  homeDir: string,
+  custom: boolean,
+): Promise<TargetSyncResult> {
+  const status = { name: agent, directory, delivery: 'link' as const };
+  const trustedRoot = targetTrustedRoot(agent, directory, homeDir, custom ? directory : undefined);
+  const created: string[] = [];
+  try {
+    await assertTargetPathNotLinked(directory, trustedRoot);
+    const plan = await planLinks(directory, source, manifest);
+    if (plan.conflict !== undefined)
+      return {
+        status: {
+          ...status,
+          status: 'conflict',
+          detail: 'User-owned path exists: ' + plan.conflict,
+        },
+      };
+    await mkdir(directory, { recursive: true });
+    await assertTargetPathNotLinked(directory, trustedRoot);
+    for (const name of plan.missing) {
+      await symlink(
+        path.join(source, name),
+        path.join(directory, name),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
+      created.push(name);
+    }
+    await verifyTarget(directory, source, manifest);
+    return { status: { ...status, status: 'ready' } };
+  } catch (error) {
+    const remaining = await rollbackLinks(created, directory, source, trustedRoot);
+    let detail = error instanceof Error ? error.message : String(error);
+    if (remaining.length > 0)
+      detail += ' Could not roll back managed links: ' + remaining.join(', ');
+    return {
+      status: { ...status, status: 'failed', detail },
+      ...(remaining.length === 0
+        ? {}
+        : {
+            residual: {
+              ...manifest,
+              files: Object.fromEntries(
+                Object.entries(manifest.files).filter(([file]) =>
+                  remaining.includes(file.split('/')[0]!),
+                ),
+              ),
+            },
+          }),
     };
   }
-  return { ...settings, installations: [...retained, installation] };
+}
+function rememberTarget(
+  state: LifecycleState,
+  agent: SkillAgent,
+  directory: string,
+  record: TargetRecord,
+  result: TargetSyncResult,
+  manifest: ManagedSkillManifest,
+): void {
+  if (result.status.status !== 'ready' && result.residual === undefined) return;
+  const known = installations(state.targets[agent] ?? record, directory);
+  const previous = known.find(
+    (entry) => path.relative(entry.directory, result.status.directory) === '',
+  );
+  const owned =
+    result.residual === undefined
+      ? manifest
+      : {
+          ...manifest,
+          files: { ...previous?.manifest.files, ...result.residual.files },
+        };
+  state.targets[agent] = {
+    directory,
+    delivery: 'link',
+    installations: [
+      ...known.filter((entry) => path.relative(entry.directory, result.status.directory) !== ''),
+      { directory: result.status.directory, delivery: 'link', manifest: owned },
+    ],
+  };
+}
+async function syncBoundAgent(
+  agent: SkillAgent,
+  state: LifecycleState,
+  paths: SkillsLifecyclePaths,
+  homeDir: string,
+  manifest: ManagedSkillManifest,
+): Promise<LifecycleTargetStatus[]> {
+  const record = state.targets[agent] ?? { delivery: 'link' as const };
+  const directory = targetDirectory(state, agent, homeDir);
+  const known = installations(record, directory);
+  const targets: LifecycleTargetStatus[] = [];
+  for (const destination of unique([...known.map((entry) => entry.directory), directory])) {
+    const result = await syncTarget(
+      agent,
+      destination,
+      contentRoot(paths),
+      manifest,
+      homeDir,
+      record.directory !== undefined || known.some((entry) => entry.directory === destination),
+    );
+    targets.push(result.status);
+    rememberTarget(state, agent, directory, record, result, manifest);
+  }
+  return targets;
+}
+async function verifyLegacyCopy(entry: InstalledTarget): Promise<void> {
+  await assertNoSymbolicLinks(entry.directory, Object.keys(entry.manifest.files));
+  for (const [relative, expected] of Object.entries(entry.manifest.files)) {
+    try {
+      const bytes = await readFile(path.join(entry.directory, ...relative.split('/')));
+      const normalized = createHash('sha256')
+        .update(bytes.toString('utf8').replaceAll('\r\n', '\n'))
+        .digest('hex');
+      const original = createHash('sha256').update(bytes).digest('hex');
+      if (normalized !== expected && original !== expected)
+        throw new Error('CLI-managed copy was modified; existing content is preserved.');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+async function removeLinkedInstallation(entry: InstalledTarget, source: string): Promise<void> {
+  const names = unique(Object.keys(entry.manifest.files).map((file) => file.split('/')[0]!));
+  for (const name of names)
+    if (
+      (await linkOwnership(path.join(entry.directory, name), path.join(source, name))) ===
+      'conflict'
+    )
+      throw new Error('User-owned path exists: ' + path.join(entry.directory, name));
+  for (const name of names)
+    await removeOwnedLink(path.join(entry.directory, name), path.join(source, name));
+}
+async function removeOwnedInstallation(
+  entry: InstalledTarget,
+  source: string,
+  trustedRoot: string,
+): Promise<void> {
+  await assertTargetPathNotLinked(entry.directory, trustedRoot);
+  if (entry.delivery === 'link') await removeLinkedInstallation(entry, source);
+  else {
+    await verifyLegacyCopy(entry);
+    await removeManagedSkills(entry.directory, entry.manifest);
+    await removeEmptyLegacyDirectories(entry.directory, entry.manifest);
+  }
+}
+async function cleanupLegacyEntry(
+  entry: LegacyTarget,
+  paths: SkillsLifecyclePaths,
+  homeDir: string,
+): Promise<void> {
+  if (entry.manifestFile !== undefined) {
+    const expected = path.join(
+      clientRoot(entry.name, homeDir),
+      '.hithink-finance-cli-skills-manifest.json',
+    );
+    if (path.relative(expected, entry.manifestFile) !== '')
+      throw new Error('Invalid legacy manifest path.');
+    await assertNoSymbolicLinks(path.dirname(expected), [path.basename(expected)]);
+  }
+  await removeOwnedInstallation(
+    entry,
+    legacyContentRoot(paths),
+    targetTrustedRoot(entry.name, entry.directory, homeDir, entry.directory),
+  );
+  if (entry.manifestFile !== undefined) await rm(entry.manifestFile, { force: true });
+}
+async function cleanupLegacySource(paths: SkillsLifecyclePaths): Promise<void> {
+  const source = legacyContentRoot(paths);
+  await assertNoSymbolicLinks(source, ['manifest.json']);
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  if (!isManagedManifest(manifest)) throw new Error('Invalid legacy shared content manifest.');
+  await removeOwnedInstallation(
+    { directory: source, delivery: 'copy', manifest },
+    source,
+    paths.dataDir,
+  );
+  await rm(path.join(source, 'manifest.json'), { force: true });
+  await rmdir(source).catch((error: unknown) => {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? ''))
+      throw error;
+  });
+}
+function failedTarget(
+  entry: Pick<LifecycleTargetStatus, 'name' | 'directory' | 'delivery'>,
+  error: unknown,
+): LifecycleTargetStatus {
+  return {
+    ...entry,
+    status: 'conflict',
+    detail: error instanceof Error ? error.message : String(error),
+  };
+}
+async function finishMigration(
+  state: LifecycleState,
+  paths: SkillsLifecyclePaths,
+  homeDir: string,
+  agents?: SkillAgent[],
+): Promise<LifecycleTargetStatus[]> {
+  const migration = state.migration;
+  if (migration === undefined || migration.completed) return [];
+  const failures: LifecycleTargetStatus[] = [];
+  const pending: LegacyTarget[] = [];
+  for (const entry of migration.pending) {
+    if (agents !== undefined && !agents.includes(entry.name)) {
+      pending.push(entry);
+      continue;
+    }
+    try {
+      await cleanupLegacyEntry(entry, paths, homeDir);
+    } catch (error) {
+      pending.push(entry);
+      failures.push(failedTarget(entry, error));
+    }
+  }
+  migration.pending = pending;
+  if (pending.length > 0) return failures;
+  try {
+    await cleanupLegacySource(paths);
+  } catch (error) {
+    failures.push(
+      failedTarget(
+        { name: 'universal', directory: legacyContentRoot(paths), delivery: 'copy' },
+        error,
+      ),
+    );
+  }
+  migration.completed = failures.length === 0;
+  return failures;
 }
 
 export async function syncLifecycleSkills(
   packageRoot: string,
   paths: SkillsLifecyclePaths,
   options: LifecycleSyncOptions = {},
-): Promise<{ targets: LifecycleTargetStatus[]; failures: LifecycleTargetStatus[] }> {
+): Promise<{
+  targets: LifecycleTargetStatus[];
+  failures: LifecycleTargetStatus[];
+  rebind?: SkillAgent[];
+}> {
+  validateSyncOptions(options);
   const homeDir = options.homeDir ?? os.homedir();
-  await mkdir(paths.stateDir, { recursive: true });
   const manifest = await readManifest(packageRoot);
+  // Validate the package before changing any installed state or legacy binding.
+  await verifyContent(path.join(packageRoot, 'skills'), manifest);
+  await mkdir(paths.stateDir, { recursive: true });
   return withExclusiveDataLock(
     path.join(paths.stateDir, 'skills-sync.lock'),
     { command: 'skills.sync', cliVersion: manifest.cliVersion },
     async () => {
-      const previous = await readState(paths);
-      const state = applySyncOptions(structuredClone(previous), options);
-      const detectedAgents = (
-        await Promise.all(
-          supportedSkillAgents.map(async (agent) =>
-            (await detected(agent, homeDir)) ? agent : undefined,
-          ),
-        )
-      ).filter((agent): agent is SkillAgent => agent !== undefined);
-      const agents = selected(state, detectedAgents);
-      if (agents.length === 0) {
-        await writeState(paths, state);
-        return { targets: [], failures: [] };
-      }
-      await publishContent(packageRoot, paths, manifest);
-      const source = contentRoot(paths);
+      const state = await prepareMigration(await readState(paths), paths, homeDir);
+      applySyncOptions(state, options, homeDir);
+      const agents = selected(state);
       const targets: LifecycleTargetStatus[] = [];
-      for (const agent of agents) {
-        const result = await syncTarget(agent, state, homeDir, source, manifest);
-        targets.push(result.status);
-        const previousRecord = previous.targets[agent];
-        if (result.record !== undefined) {
-          if (agent === 'dsh' || result.record.installations !== undefined) {
-            const { directory, delivery } = result.status;
-            state.targets[agent] = rememberInstallation(result.record, directory, {
-              directory,
-              delivery,
-              manifest,
-            });
-          } else {
-            state.targets[agent] = result.record;
-          }
-        } else if (result.residual !== undefined) {
-          state.targets[agent] = rememberInstallation(
-            previousRecord ?? state.targets[agent] ?? { delivery: 'link' },
-            targetDirectory(previous, agent, homeDir),
-            result.residual,
-            true,
-          );
-        } else if (previousRecord !== undefined) {
-          state.targets[agent] = previousRecord;
-        }
+      if (agents.length > 0) await publishContent(packageRoot, paths, manifest);
+      for (const agent of agents)
+        targets.push(...(await syncBoundAgent(agent, state, paths, homeDir, manifest)));
+      const failures = targets.filter((target) => target.status !== 'ready');
+      if (failures.length === 0) failures.push(...(await finishMigration(state, paths, homeDir)));
+      let rebind: SkillAgent[] | undefined;
+      if (state.migration?.completed === true && !state.migration.notified) {
+        rebind = state.migration.rebind;
+        if (options.acknowledgeMigration !== false) state.migration.notified = true;
       }
       await writeState(paths, state);
-      return { targets, failures: targets.filter((target) => target.status !== 'ready') };
+      return { targets, failures, ...(rebind === undefined ? {} : { rebind }) };
     },
   );
 }
-
-async function removeLinkedSkills(
+function directoryHasOtherBinding(
+  state: LifecycleState,
+  agents: SkillAgent[],
   directory: string,
-  source: string,
-  manifest: ManagedSkillManifest,
-): Promise<string | undefined> {
-  const names = unique(Object.keys(manifest.files).map((file) => file.split('/')[0]!));
-  for (const name of names) {
-    const destination = path.join(directory, name);
-    if ((await linkOwnership(destination, path.join(source, name))) === 'conflict')
-      return destination;
-  }
-  for (const name of names)
-    await removeOwnedLink(path.join(directory, name), path.join(source, name));
-  return undefined;
+  homeDir: string,
+): boolean {
+  return Object.entries(state.targets).some(
+    ([other, target]) =>
+      !agents.includes(other as SkillAgent) &&
+      !state.excluded.includes(other as SkillAgent) &&
+      installations(target!, targetDirectory(state, other as SkillAgent, homeDir)).some(
+        (entry) => path.relative(entry.directory, directory) === '',
+      ),
+  );
 }
-
-async function removeTarget(
+async function removeBoundAgent(
+  state: LifecycleState,
   agent: SkillAgent,
-  target: TargetRecord & { directory: string },
-  source: string,
-  trustedRoot: string,
-): Promise<LifecycleTargetStatus | undefined> {
-  const { directory, delivery, manifest } = target;
-  const failure = (status: 'conflict' | 'failed', detail: string): LifecycleTargetStatus => ({
-    name: agent,
-    directory,
-    delivery,
-    status,
-    detail,
-  });
-  if (manifest === undefined)
-    return failure(
-      'conflict',
-      'The target has no CLI-managed ownership manifest; existing content is preserved.',
-    );
-  try {
-    await assertTargetPathNotLinked(directory, trustedRoot);
-    if (delivery === 'copy') {
-      await assertNoSymbolicLinks(directory, Object.keys(manifest.files));
-      if (!(await legacyManifestMatches(directory, manifest)))
-        return failure('conflict', 'CLI-managed copy was modified; existing content is preserved.');
-      await removeManagedSkills(directory, manifest);
-      await removeEmptyLegacyDirectories(directory, manifest);
-    } else {
-      const conflict = await removeLinkedSkills(directory, source, manifest);
-      if (conflict !== undefined) return failure('conflict', `User-owned path exists: ${conflict}`);
+  agents: SkillAgent[],
+  paths: SkillsLifecyclePaths,
+  homeDir: string,
+): Promise<LifecycleTargetStatus[]> {
+  const record = state.targets[agent];
+  const retained: InstalledTarget[] = [];
+  const failures: LifecycleTargetStatus[] = [];
+  const entries =
+    record === undefined ? [] : installations(record, targetDirectory(state, agent, homeDir));
+  for (const entry of entries) {
+    try {
+      if (!directoryHasOtherBinding(state, agents, entry.directory, homeDir))
+        await removeOwnedInstallation(
+          entry,
+          contentRoot(paths),
+          targetTrustedRoot(agent, entry.directory, homeDir, record?.directory),
+        );
+    } catch (error) {
+      retained.push(entry);
+      failures.push(
+        failedTarget({ name: agent, directory: entry.directory, delivery: entry.delivery }, error),
+      );
     }
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    return failure(
-      /symbolic link|unexpected content/iu.test(detail) ? 'conflict' : 'failed',
-      detail,
-    );
   }
+  if (retained.length > 0) state.targets[agent] = { ...record!, installations: retained };
+  else {
+    state.excluded = unique([...state.excluded, agent]);
+    state.explicit = state.explicit.filter((item) => item !== agent);
+    if (state.migration !== undefined)
+      state.migration.rebind = state.migration.rebind.filter((item) => item !== agent);
+    delete state.targets[agent];
+  }
+  return failures;
 }
-
 export async function removeLifecycleSkills(
   packageRoot: string,
   paths: SkillsLifecyclePaths,
   options: LifecycleRemoveOptions = {},
 ): Promise<{ removed: SkillAgent[]; failures: LifecycleTargetStatus[] }> {
-  const homeDir = options.homeDir ?? os.homedir();
   const manifest = await readManifest(packageRoot);
+  const homeDir = options.homeDir ?? os.homedir();
+  assertAgentList(options.agents ?? []);
   await mkdir(paths.stateDir, { recursive: true });
   return withExclusiveDataLock(
     path.join(paths.stateDir, 'skills-sync.lock'),
     { command: 'skills.remove', cliVersion: manifest.cliVersion },
     async () => {
-      const state = await readState(paths);
-      const detectedAgents = (
-        await Promise.all(
-          supportedSkillAgents.map(async (agent) =>
-            (await detected(agent, homeDir)) ? agent : undefined,
-          ),
-        )
-      ).filter((agent): agent is SkillAgent => agent !== undefined);
+      const state = await prepareMigration(await readState(paths), paths, homeDir);
       const agents =
         options.agents ??
-        unique([
-          ...Object.keys(state.targets).filter(isSkillAgent),
-          ...selected(state, detectedAgents),
-        ]);
-      assertAgentList(agents);
-      const removed: SkillAgent[] = [];
+        unique([...selected(state), ...(Object.keys(state.targets) as SkillAgent[])]);
       const failures: LifecycleTargetStatus[] = [];
+      const removed: SkillAgent[] = [];
       for (const agent of agents) {
-        const record = state.targets[agent];
-        if (record === undefined) continue;
-        const targets = record.installations ?? [
-          { ...record, directory: targetDirectory(state, agent, homeDir) },
-        ];
-        const failedDirectories = new Set<string>();
-        for (const target of targets) {
-          const result = await removeTarget(
-            agent,
-            target,
-            contentRoot(paths),
-            targetTrustedRoot(agent, target.directory, homeDir, record.directory),
-          );
-          if (result !== undefined) {
-            failures.push(result);
-            failedDirectories.add(target.directory);
-          }
-        }
-        if (failedDirectories.size === 0) {
-          removed.push(agent);
-          state.excluded = unique([...state.excluded, agent]);
-          delete state.targets[agent];
-        } else if (record.installations !== undefined) {
-          record.installations = record.installations.filter((entry) =>
-            failedDirectories.has(entry.directory),
-          );
-        }
+        const result = await removeBoundAgent(state, agent, agents, paths, homeDir);
+        failures.push(...result);
+        if (result.length === 0) removed.push(agent);
       }
-      if (options.agents === undefined) state.mode = 'disabled';
+      if (options.agents === undefined) {
+        state.mode = 'disabled';
+      }
+      failures.push(...(await finishMigration(state, paths, homeDir, options.agents)));
       await writeState(paths, state);
-      return { removed, failures };
+      return {
+        removed: removed.filter((agent) => !failures.some((failure) => failure.name === agent)),
+        failures,
+      };
     },
   );
 }
 
-async function installationStatus(
+function migrationStatus(migration: Migration): NonNullable<LifecycleStatus['migration']> {
+  return {
+    completed: migration.completed,
+    pending: migration.pending.length,
+    rebind: migration.rebind,
+    notice: migration.completed
+      ? 'Old Skills migrated. Default links: ~/.agents/skills and ~/.workbuddy/skills. Bind other Agents with hithink-finance skills sync --agent <name>.'
+      : 'Legacy Skill cleanup needs attention. Preserve modified files, resolve the pending targets, then run hithink-finance skills sync --repair.',
+    pendingTargets: migration.pending.map(({ name, directory }) => ({ name, directory })),
+  };
+}
+function legacyLifecycleStatus(
+  previous: LegacyState,
+  homeDir: string,
+  content: string,
+  available: boolean,
+  manifest: ManagedSkillManifest,
+): LifecycleStatus {
+  return {
+    targetsVerified: false,
+    targetStatus: 'attention-required',
+    strategy: {
+      mode: previous.mode === 'disabled' ? 'disabled' : 'default',
+      explicit: [],
+      excluded: previous.excluded,
+    },
+    content: { directory: content, available, cliVersion: manifest.cliVersion },
+    targets: [],
+    migration: {
+      completed: false,
+      pending: Object.keys(previous.targets).length,
+      rebind: previous.explicit,
+      notice:
+        'Run hithink-finance skills sync --repair to migrate the old Skills and then bind your Agent.',
+      pendingTargets: Object.entries(previous.targets).map(([name, target]) => ({
+        name: name as SkillAgent,
+        directory: target!.directory ?? defaultSkillsRoot(name as SkillAgent, homeDir),
+      })),
+    },
+  };
+}
+async function boundTargetStatus(
+  state: LifecycleState,
   name: SkillAgent,
-  target: TargetRecord & { directory: string },
+  homeDir: string,
   content: string,
   manifest: ManagedSkillManifest,
-  homeDir: string,
-  configuredDirectory: string | undefined,
-  available: boolean,
-): Promise<LifecycleTargetStatus> {
-  const { directory, delivery } = target;
-  if (target.manifest === undefined)
-    return {
-      name,
-      directory,
-      delivery,
-      status: 'conflict',
-      detail: 'The target has no CLI-managed ownership manifest; existing content is preserved.',
-    };
-  try {
-    const trustedRoot = targetTrustedRoot(name, directory, homeDir, configuredDirectory);
-    await assertTargetPathNotLinked(directory, trustedRoot);
-    await verifyTarget(directory, delivery, content, manifest);
-    return { name, directory, delivery, status: 'ready' };
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const conflict =
-      /managed directory link|symbolic link|unexpected content|does not match (?:the bundled )?manifest/iu.test(
-        detail,
+): Promise<LifecycleTargetStatus[]> {
+  const record = state.targets[name];
+  const directory = targetDirectory(state, name, homeDir);
+  if (state.excluded.includes(name))
+    return [{ name, directory, delivery: 'link', status: 'removed' }];
+  const entries = record === undefined ? [] : installations(record, directory);
+  if (entries.length === 0)
+    return [
+      {
+        name,
+        directory,
+        delivery: 'link',
+        status: 'waiting',
+        detail: 'Run hithink-finance skills sync.',
+      },
+    ];
+  const targets: LifecycleTargetStatus[] = [];
+  for (const entry of entries) {
+    try {
+      await assertTargetPathNotLinked(
+        entry.directory,
+        targetTrustedRoot(name, entry.directory, homeDir, record?.directory),
       );
-    let status: LifecycleTargetStatus['status'] = available ? 'missing' : 'waiting';
-    if (conflict) status = 'conflict';
-    return { name, directory, delivery, status, detail };
+      await verifyTarget(entry.directory, content, manifest);
+      targets.push({ name, directory: entry.directory, delivery: 'link', status: 'ready' });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      targets.push({
+        name,
+        directory: entry.directory,
+        delivery: 'link',
+        status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'conflict',
+        detail,
+      });
+    }
   }
+  return targets;
 }
-
 export async function readSkillsLifecycleStatus(
   packageRoot: string,
   paths: SkillsLifecyclePaths,
   homeDir = os.homedir(),
 ): Promise<LifecycleStatus> {
-  const state = await readState(paths);
+  const previous = await readState(paths);
   const manifest = await readManifest(packageRoot);
   const content = contentRoot(paths);
   const available = await directoryExists(content);
-  const detectedAgents = (
-    await Promise.all(
-      supportedSkillAgents.map(async (agent) =>
-        (await detected(agent, homeDir)) ? agent : undefined,
-      ),
-    )
-  ).filter((agent): agent is SkillAgent => agent !== undefined);
-  const names = unique([
-    ...selected(state, detectedAgents),
-    ...Object.keys(state.targets).filter(isSkillAgent),
-    ...state.excluded,
-  ]);
+  if (previous.version === 1)
+    return legacyLifecycleStatus(previous, homeDir, content, available, manifest);
+  const state = previous;
   const targets: LifecycleTargetStatus[] = [];
-  for (const name of names) {
-    const record = state.targets[name];
-    const directory = targetDirectory(state, name, homeDir);
-    const delivery = record?.delivery ?? 'link';
-    if (state.excluded.includes(name)) {
-      targets.push({ name, directory, delivery, status: 'removed' });
-      continue;
-    }
-    const installations: Array<TargetRecord & { directory: string }> = [
-      ...(record?.installations ?? []),
-    ];
-    if (!installations.some((entry) => path.relative(entry.directory, directory) === ''))
-      installations.push({ ...record, directory, delivery });
-    for (const target of installations)
-      targets.push(
-        await installationStatus(
-          name,
-          target,
-          content,
-          manifest,
-          homeDir,
-          record?.directory,
-          available,
-        ),
-      );
-  }
+  for (const name of unique([
+    ...selected(state),
+    ...(Object.keys(state.targets) as SkillAgent[]),
+    ...state.excluded,
+  ]))
+    targets.push(...(await boundTargetStatus(state, name, homeDir, content, manifest)));
+  const active = targets.filter((target) => target.status !== 'removed');
   const targetsVerified =
-    targets.length > 0 && targets.every((target) => target.status === 'ready');
+    active.length > 0 &&
+    active.every((target) => target.status === 'ready') &&
+    state.migration?.completed !== false;
   let targetStatus: LifecycleStatus['targetStatus'] = 'not-verified';
-  if (targets.length > 0) targetStatus = targetsVerified ? 'ready' : 'attention-required';
+  if (active.length > 0) targetStatus = targetsVerified ? 'ready' : 'attention-required';
   return {
     targetsVerified,
     targetStatus,
     strategy: { mode: state.mode, explicit: state.explicit, excluded: state.excluded },
     content: { directory: content, available, cliVersion: manifest.cliVersion },
     targets,
+    ...(state.migration === undefined ? {} : { migration: migrationStatus(state.migration) }),
   };
 }

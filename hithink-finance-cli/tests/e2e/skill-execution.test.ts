@@ -84,7 +84,7 @@ test.each(commands)('$command accepts file and stdin as the only code source', a
 
 test('the generated fund example satisfies the current nested input contract', async () => {
   const text = await readFile(
-    'skills/hithink-finance-fund/references/fund-indicators-line.md',
+    'skills/hithink-finance-cli/references/fund-indicators-line.md',
     'utf8',
   );
   const indexes = text.match(/--indexes '([^']+)'/u)?.[1];
