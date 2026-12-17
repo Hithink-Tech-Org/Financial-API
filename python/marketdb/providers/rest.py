@@ -62,8 +62,18 @@ class RestProvider:
             self._throttle()
             resp: requests.Response | None = None
             try:
-                resp = requests.get(url, params=params, headers=headers, timeout=self.timeout)
+                resp = requests.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    timeout=self.timeout,
+                    allow_redirects=False,
+                )
                 self._last_request_at = time.monotonic()
+                if 300 <= resp.status_code < 400:
+                    raise requests.RequestException(
+                        f"refusing redirect for authenticated request (HTTP {resp.status_code})"
+                    )
                 resp.raise_for_status()
                 body = resp.json()
             except (requests.RequestException, ValueError) as exc:

@@ -214,7 +214,7 @@ duckdb data/market.duckdb \
 | `marketdb: command not found` | 包没装 | `pip install -e ./python` 或 `python python/bootstrap.py` |
 | `data/market.duckdb` 不存在 | DB 没建过 | `python python/bootstrap.py` |
 | `update-daily` 报"落后超过阈值" | 本地 DB 落后 > 7 个交易日 | 下新 parquet → `python python/bootstrap.py --prefer-local`，**或**把 `.env` 里的 `MARKETDB_MAX_LAG_TRADING_DAYS` 调大 |
-| `update-daily` 报 `missing API_KEY` | `.env` 没配 | 在 `.env` 设 `API_KEY` + `BASE_URL` |
+| `update-daily` 报 `missing API_KEY` | `.env` 没配 | 在 `.env` 设 `API_KEY`（端点默认固定 `https://fuyao.aicubes.cn`；自定义端点须从进程环境 export 并设 `MARKETDB_ALLOW_CUSTOM_ENDPOINTS=1`） |
 | `validate` 退出码 1 | 至少一项 error 级别校验失败 | `marketdb validate --json` 看 `issues[].detail` |
 | `get_daily` 返回 0 行 | thscode 后缀不对（`SH` / `SZ`）或日期范围没数据 | 用 `db.get_symbols()` 或 `marketdb describe` 查 |
 | `python/bootstrap.py` 检测到本地 Parquet | `refer-to/data/` 下有可用快照 | 使用 `--prefer-local`，需强制覆盖时加 `--force` |
