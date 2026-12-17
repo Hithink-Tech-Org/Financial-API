@@ -119,6 +119,54 @@ function configError(code: string, message: string, hint: string): CliError {
   });
 }
 
+const DEFAULT_FUYAO_BASE_URL = 'https://fuyao.aicubes.cn';
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+/**
+ * 解析 Fuyao API base URL。
+ *
+ * 端点默认固定为生产 origin；loopback 地址仅用于本地开发和测试；其他 https
+ * origin 必须在进程环境中显式设置 HITHINK_FINANCE_ALLOW_CUSTOM_ENDPOINT=1。
+ * 项目配置文件不能设置端点，避免不可信目录改变凭据发送目标。
+ */
+export function resolveFuyaoBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.HITHINK_FINANCE_FUYAO_BASE_URL?.trim();
+  if (!raw) return DEFAULT_FUYAO_BASE_URL;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw configError(
+      'CONFIG_INVALID_ENDPOINT',
+      'HITHINK_FINANCE_FUYAO_BASE_URL is not a valid URL.',
+      `Use ${DEFAULT_FUYAO_BASE_URL} or an explicit https endpoint.`,
+    );
+  }
+  const loopback = LOOPBACK_HOSTNAMES.has(url.hostname.toLowerCase());
+  if (
+    url.username !== '' ||
+    url.password !== '' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))
+  ) {
+    throw configError(
+      'CONFIG_INVALID_ENDPOINT',
+      'HITHINK_FINANCE_FUYAO_BASE_URL must be a plain https:// URL without credentials, query or fragment.',
+      'Remove credentials/query/fragment and use https.',
+    );
+  }
+  const isProduction = url.origin === DEFAULT_FUYAO_BASE_URL;
+  if (!isProduction && !loopback && env.HITHINK_FINANCE_ALLOW_CUSTOM_ENDPOINT !== '1') {
+    throw configError(
+      'CONFIG_UNTRUSTED_ENDPOINT',
+      `Refusing non-production endpoint ${url.origin}.`,
+      'Set HITHINK_FINANCE_ALLOW_CUSTOM_ENDPOINT=1 to opt in to a custom https endpoint.',
+    );
+  }
+  return url.href.replace(/\/+$/u, '');
+}
+
 /**
  * 解析并校验配置文件内容。
  *

@@ -154,9 +154,13 @@ class DumpDownloader:
         )
         headers = {"X-api-key": self.api_key, "Accept": "application/json"}
         try:
-            resp = self.session.get(url, headers=headers, timeout=self.timeout)
+            resp = self.session.get(
+                url, headers=headers, timeout=self.timeout, allow_redirects=False
+            )
         except requests.RequestException as exc:
             raise DumpInternalError(f"sign request failed: {exc!r}") from exc
+        if 300 <= resp.status_code < 400:
+            raise DumpInternalError(f"sign redirect refused: HTTP {resp.status_code}")
         if resp.status_code >= 500:
             raise DumpInternalError(f"sign HTTP {resp.status_code}: {resp.text[:200]}")
         try:

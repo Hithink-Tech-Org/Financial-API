@@ -11,7 +11,7 @@ import { renderResult } from '../output/renderer.js';
 import { createGlobalAuthProvider } from '../infrastructure/credentials/auth-factory.js';
 import { assertAuthRuntime } from '../infrastructure/credentials/auth-paths.js';
 import { createPlatformPaths } from '../infrastructure/filesystem/platform-paths.js';
-import { loadConfig } from '../application/config.js';
+import { loadConfig, resolveFuyaoBaseUrl } from '../application/config.js';
 import { maybeEmitCachedUpdateNotice } from '../infrastructure/updater/check.js';
 import { createProcessShutdown, shutdownExitCode } from '../infrastructure/process/shutdown.js';
 
@@ -84,7 +84,7 @@ export async function executeCommand(
       format: resolved.format,
       ...(resolved.language ? { language: resolved.language } : {}),
     });
-    const baseUrl = env.HITHINK_FINANCE_FUYAO_BASE_URL ?? 'https://fuyao.aicubes.cn';
+    const baseUrl = resolveFuyaoBaseUrl(env);
     const packageRoot = path.resolve(import.meta.dirname, '../..');
     const program = createProgram(metadata, context, {
       authProvider: createGlobalAuthProvider(baseUrl, env, runtime.apiKey),

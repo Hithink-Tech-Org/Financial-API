@@ -94,7 +94,7 @@ marketdb query --json --db data/market.duckdb --limit 20 --sql "
 ## 6. 每日增量更新（cron 友好）
 
 ```bash
-# .env 里需要有 API_KEY + BASE_URL
+# .env 里需要有 API_KEY（API 端点默认固定为 https://fuyao.aicubes.cn）
 marketdb sync-symbols  --db data/market.duckdb       # 偶尔 / 每周一次
 marketdb update-daily  --db data/market.duckdb       # 每天收盘后
 ```
