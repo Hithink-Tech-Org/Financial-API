@@ -315,6 +315,7 @@ export class FuyaoClient {
         category: 'upstream',
         message: 'The Fuyao service could not be reached before the timeout.',
         hint: 'Check network connectivity and retry the command.',
+        ...(error instanceof Error && error.stack ? { debugStack: error.stack } : {}),
         retryable: true,
         exitCode: 4,
       });

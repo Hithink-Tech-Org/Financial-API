@@ -1,6 +1,8 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import { errorEnvelope } from '../../src/contracts/envelope.js';
+import { CliError } from '../../src/contracts/errors.js';
 import { FuyaoClient } from '../../src/infrastructure/fuyao/client.js';
 import { paginate } from '../../src/infrastructure/fuyao/pagination.js';
 import { MAX_RETRY_AFTER_MS, parseRetryAfter } from '../../src/infrastructure/fuyao/retry.js';
@@ -94,6 +96,38 @@ describe('Fuyao HTTP client', () => {
       exitCode: 4,
       retryable: true,
     });
+  });
+
+  test('exposes only the final fetch stack in redacted debug diagnostics', async () => {
+    const failure = new TypeError('getaddrinfo ENOTFOUND apiKey=test-key');
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockRejectedValueOnce(new Error('first attempt'))
+      .mockRejectedValueOnce(new Error('second attempt'))
+      .mockRejectedValue(failure);
+    const client = new FuyaoClient({
+      baseUrl: 'https://fixture.invalid',
+      auth: { method: 'api-key', profile: 'default', apiKey: 'test-key', source: 'explicit' },
+      fetch,
+      sleep: async () => undefined,
+    });
+
+    const error = await client
+      .request({ path: '/dns', schema: z.unknown() })
+      .catch((e: unknown) => e);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    if (!(error instanceof CliError)) throw new Error('expected a CliError');
+    expect(error.code).toBe('UPSTREAM_NETWORK_FAILURE');
+    expect(error.debugStack).toBe(failure.stack);
+
+    const options = { requestId: 'req_dns' };
+    const normal = errorEnvelope('login', error, 'test', options);
+    expect(normal.meta.diagnostics).toBeUndefined();
+    expect(JSON.stringify(normal)).not.toContain('ENOTFOUND');
+
+    const debug = errorEnvelope('login', error, 'test', { ...options, debug: true });
+    expect(debug.meta.diagnostics?.stack).toContain('ENOTFOUND apiKey=[REDACTED]');
+    expect(JSON.stringify(debug)).not.toContain('test-key');
   });
 
   test('retries transient HTTP failures without allowing unbounded Retry-After waits', async () => {
