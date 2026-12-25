@@ -70,7 +70,7 @@
 
 ## 安装
 
-插件包名为 `@hithink-tech/dsh-finance`。支持 DSH 0.2 系列及兼容预发布版本，并适配 DSH 0.3.0-rc.2。可在 DSH Web 或 Windows Desktop 使用 npm 或 GitHub Release 安装包。安装时按 npm 的 `latest` 安装金融数据 CLI。本地日线选源从 CLI 0.2.6 起可用。 [npm 包](https://www.npmjs.com/package/@hithink-tech/dsh-finance) · [下载插件 0.1.4](https://github.com/Hithink-Tech-Org/Financial-API/releases/download/dsh-finance-v0.1.4/hithink-tech-dsh-finance-0.1.4.tgz) · [从源码构建](#从源码构建)
+插件包名为 `@hithink-tech/dsh-finance`。支持 DSH 0.2 系列及兼容预发布版本，并适配 DSH 0.3.0-rc.2。可在 DSH Web 或 Windows Desktop 使用 npm 或 GitHub Release 安装包。插件内置金融数据 CLI 0.2.12 和配套 Skill，启用后即可在对话和工作台使用。 [npm 包](https://www.npmjs.com/package/@hithink-tech/dsh-finance) · [下载插件 0.1.5](https://github.com/Hithink-Tech-Org/Financial-API/releases/download/dsh-finance-v0.1.5/hithink-tech-dsh-finance-0.1.5.tgz) · [从源码构建](#从源码构建)
 
 ### Windows Desktop
 
@@ -80,13 +80,13 @@
    - 从 npm 安装
 
      ```powershell
-     & 'C:\Program Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd' plugin --profile desktop add '@hithink-tech/dsh-finance@0.1.4' --ignore-scripts
+     & 'C:\Program Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd' plugin --profile desktop add '@hithink-tech/dsh-finance@0.1.5'
      ```
 
    - 使用 GitHub Release 安装包
 
      ```powershell
-     & 'C:\Program Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd' plugin --profile desktop add 'D:\Downloads\hithink-tech-dsh-finance-0.1.4.tgz' --ignore-scripts
+     & 'C:\Program Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd' plugin --profile desktop add 'D:\Downloads\hithink-tech-dsh-finance-0.1.5.tgz'
      ```
 
 3. 重新打开 Desktop，进入「插件 → 已安装」，找到「同花顺金融数据」并启用。左侧出现「同花顺金融数据」后，点击打开工作台。 [DSH Desktop 内置命令说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.zh.md#内置命令运行时)
@@ -99,13 +99,13 @@
    - 从 npm 安装
 
      ```sh
-     dsh plugin --profile web add @hithink-tech/dsh-finance@0.1.4 --ignore-scripts
+     dsh plugin --profile web add @hithink-tech/dsh-finance@0.1.5
      ```
 
    - 使用 GitHub Release 安装包
 
      ```sh
-     dsh plugin --profile web add ./hithink-tech-dsh-finance-0.1.4.tgz --ignore-scripts
+     dsh plugin --profile web add ./hithink-tech-dsh-finance-0.1.5.tgz
      ```
 
 3. 运行 `dsh web` 或重启已有 Web 实例，再打开命令输出的地址。在「插件 → 已安装」确认「同花顺金融数据」已启用，再从左侧打开工作台。
@@ -163,7 +163,7 @@ dsh-market 使用 Awesome DSH Plugin 社区目录。条目收录并同步后，�
 
 ## 更新与卸载
 
-更新或恢复指定版本时，按[安装步骤](#安装)使用带目标版本号的 npm 包名或该版本的 `.tgz`，再重启 DSH。
+更新或恢复指定版本时，按[安装步骤](#安装)使用带目标版本号的 npm 包名或该版本的 `.tgz`，再重启 DSH。内置 CLI 和 Skill 随插件版本切换。单独安装的 CLI 仍可独立升级，无需手动删除。
 
 卸载可在「插件 → 已安装」操作。也可以从终端执行下面的命令。Desktop 使用自带的 `dsh.cmd`，将 `web` 换成 `desktop`，并在操作前完全退出应用。
 

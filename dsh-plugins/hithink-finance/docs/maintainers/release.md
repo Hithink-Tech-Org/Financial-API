@@ -4,19 +4,19 @@
 
 ## 准备候选版本
 
-当前候选为插件 `0.1.4`，新宿主验收基线为 DSH `0.3.0-rc.2`，并保留 `0.2.0-rc.2` 的兼容验证。`engines.dsh` 和两个 DSH SDK peer 范围显式包含 `^0.3.0-rc.2`；普通稳定版范围不会自动包含这个预发布版本。候选锁文件使用同版 DSH SDK 和 CLI `0.2.9`，CLI 依赖声明仍为 `latest`。
+插件 `0.1.5` 内置 CLI `0.2.12` 及同版 Skills。验收覆盖 DSH `0.3.0-rc.2` 和 `0.2.0-rc.2`。`engines.dsh` 和两个 DSH SDK peer 范围显式包含 `^0.3.0-rc.2`。
 
-1. 核对 `package.json` 和 `package-lock.json` 的版本。若需要配套新版 CLI，先确认所用 npm 源的 `latest` 已指向该版本，再更新锁文件。插件的依赖声明使用 `latest`。
+1. 在插件的 `devDependencies` 中指定已发布 CLI 的精确版本，核对锁文件。构建脚本从该版本提取运行文件、许可证和 Skills 到 `dist/cli/`。插件的 `dependencies` 与 CLI 的运行依赖保持一致，由安装端按平台选择原生模块。构建会检查两份声明，依赖有变化时同步更新并刷新锁文件。
 
    ```sh
    cd dsh-plugins/hithink-finance
-   npm update @hithink-tech/hithink-finance-cli --package-lock-only --ignore-scripts --prefer-online
+   npm install --save-dev --save-exact @hithink-tech/hithink-finance-cli@0.2.12 --ignore-scripts
    npm ci --ignore-scripts
    npm test
    npm run verify:release-package -- ./out/dsh-finance-release
    ```
 
-2. 在适用的 DSH Web 和 Desktop 验证安装及受影响的功能。CI 从 tarball 实际隔离安装并检查 Host 入口、工具和 Skill 注册、随包静态样例、客户端包及许可证。
+2. 在适用的 DSH Web 和 Desktop 验证安装及受影响的功能。CI 隔离安装 tarball，检查内置 CLI 版本、离线命令、Host 入口、工具和 Skill 注册、静态样例、客户端包及许可证。使用 pnpm 默认脚本审批策略验证全新安装、旧版升级及其他插件的增删。已有独立 CLI 时核对其版本保持不变，插件对话和工作台均使用内置版本。
 3. 公开候选提交合入 `main` 后，等待该提交的 DSH CI 推送运行成功，并确认运行已上传 `dsh-finance-release-<SHA>-<attempt>`。该制品包含经过安装验证的 tarball 及校验记录。
 
 ## 发布和恢复

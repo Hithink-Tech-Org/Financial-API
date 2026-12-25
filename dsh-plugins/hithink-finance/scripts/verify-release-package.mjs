@@ -19,6 +19,10 @@ assert.equal((await readdir(destination)).length, 0, 'Choose an empty package ou
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const required = [
   'LICENSE', 'README.md', 'package.json', 'assets/icon.png', 'cordis.patch.yml', 'dist/client.js',
+  'dist/cli/LICENSE', 'dist/cli/package.json', 'dist/cli/dist/cli/main.js', 'dist/cli/dist/cli/run.js',
+  'dist/cli/dist/runtime-build.json', 'dist/cli/skills/manifest.json',
+  'dist/cli/migrations/manifest.json', 'dist/cli/migrations/001-initial.sql',
+  'dist/cli/schemas/capabilities.json', 'dist/cli/schemas/command-envelope.schema.json',
   'locale/en.json', 'locale/zh.json', 'locale/detail.en.md', 'locale/detail.zh.md',
   'src/host/index.js', 'src/host/data-cli-process.js', 'src/host/data-management.js',
   'src/host/data-remote.js', 'src/presentation/index.js',
@@ -33,6 +37,8 @@ const required = [
   'dist/third-party/matter-js/LICENSE',
 ];
 const publicTrees = [
+  /^dist\/cli\/dist\/[\w/-]+\.js$/u,
+  /^dist\/cli\/skills\/hithink-finance-cli\/(?:SKILL|references\/[a-z-]+)\.md$/u,
   /^dist\/workbench-samples\/\d{2}-[a-z0-9-]+\.html$/u,
   /^locale\/(?:[a-z]+\.json|detail\.[a-z]+\.md)$/u,
   /^skills\/hithink-finance-dsh\/references\/[a-z-]+\.md$/u,
@@ -73,8 +79,22 @@ async function checkHost(prefix) {
 
   const tools = new Set();
   const skills = new Map();
-  const cliManifest = resolve('@hithink-tech/hithink-finance-cli/package.json');
-  const cliDirectory = path.dirname(cliManifest);
+  const cliName = '@hithink-tech/hithink-finance-cli';
+  assert.ok(!Object.hasOwn(installed.dependencies, cliName));
+  await assert.rejects(access(path.join(prefix, 'node_modules', cliName)), { code: 'ENOENT' });
+  const cliDirectory = path.join(directory, 'dist/cli');
+  const metadata = JSON.parse(await readFile(path.join(cliDirectory, 'package.json'), 'utf8'));
+  assert.equal(metadata.version, pkg.devDependencies[cliName]);
+  assert.equal(metadata.scripts, undefined);
+  const entry = path.join(cliDirectory, metadata.bin['hithink-finance']);
+  const options = {
+    cwd: prefix, windowsHide: true, timeout: 30_000,
+    env: { ...process.env, NODE_PATH: '', HITHINK_FINANCE_NO_UPDATE_CHECK: '1', HITHINK_FINANCE_NO_WORKER: '1' },
+  };
+  const version = await exec(process.execPath, [entry, '--version'], options);
+  assert.equal(version.stdout.trim(), metadata.version);
+  const schema = await exec(process.execPath, [entry, 'schema', 'market.snapshot', '--format', 'json'], options);
+  assert.equal(JSON.parse(schema.stdout).ok, true);
   const cliSkillRoot = path.join(cliDirectory, 'skills');
   const cliSkillEntries = await readdir(cliSkillRoot, { withFileTypes: true });
   const cliSkills = cliSkillEntries.filter((entry) => entry.isDirectory() && /^hithink-finance-[a-z-]+$/u.test(entry.name))
@@ -82,7 +102,7 @@ async function checkHost(prefix) {
   assert(cliSkills.includes('hithink-finance-cli'), 'The installed CLI must provide its main finance skill.');
   const cliSkillManifest = JSON.parse(await readFile(path.join(cliSkillRoot, 'manifest.json'), 'utf8'));
   assert.equal(cliSkillManifest.protocolVersion, '1');
-  assert.equal(cliSkillManifest.cliVersion, JSON.parse(await readFile(cliManifest, 'utf8')).version);
+  assert.equal(cliSkillManifest.cliVersion, metadata.version);
   for (const file of ['SKILL.md', 'references/auth-and-config.md', 'references/global-rules.md', 'references/market-snapshot.md']) {
     assert(Object.hasOwn(cliSkillManifest.files, `hithink-finance-cli/${file}`), `Missing CLI skill index entry: ${file}`);
   }

@@ -8,6 +8,11 @@
 - 新增独立的 `hithink-finance-mcp`，提供 MCP 配置、业务域与 tool 选路；按业务分类合并文档，每个工具小节包含参数、返回字段及关联结构。
 - CLI 0.2.0 的领域 Skills 独立随包交付，description 负责首选路由，shared 提供通用规则和辅助选路。
 
+## 2026-12-25 — DeepSeek Harness 插件 0.1.5
+
+- 插件内置 CLI 0.2.12 和配套 Skill，对话与工作台使用同一版本。升级插件时无需额外安装 CLI 或批准其安装脚本。
+- 独立安装的 CLI 可单独升级。[插件安装和使用](dsh-plugins/hithink-finance/README.md)
+
 ## 2026-12-02 — CLI 0.2.7 与 DeepSeek Harness 插件 0.1.3
 
 - CLI 诊断信息会完整遮蔽 Authorization 请求头中的 Bearer 凭据。 [CLI 更新日志](hithink-finance-cli/CHANGELOG.md)

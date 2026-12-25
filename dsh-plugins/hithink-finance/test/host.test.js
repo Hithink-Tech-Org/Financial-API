@@ -4,6 +4,7 @@ import { access, link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createAccount } from '../src/host/account.js';
 import { accountRemote } from '../src/host/account-remote.js';
@@ -140,9 +141,10 @@ test('registers the packaged CLI skills and the DSH presentation skill with usab
   const entries = await readdir(join(directory, 'skills'), { withFileTypes: true });
   const cliSkills = entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
   const { version } = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
-  const [major, minor, patch] = version.split('.').map(Number);
-  const entrySkill = major === 0 && minor === 2 && patch < 9 ? 'hithink-finance-market' : 'hithink-finance-cli';
-  assert.ok(cliSkills.includes(entrySkill), `Missing CLI skill for ${version}: ${entrySkill}`);
+  const plugin = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(directory, dirname(fileURLToPath(new URL('../dist/cli/package.json', import.meta.url))));
+  assert.equal(version, plugin.devDependencies['@hithink-tech/hithink-finance-cli']);
+  assert.ok(cliSkills.includes('hithink-finance-cli'));
   assert.deepEqual(registrations.map(({ name }) => name).sort(), [...cliSkills, 'hithink-finance-dsh'].sort());
   for (const skill of registrations) {
     assert.equal(skill.resourceBase.path, dirname(skill.path));
@@ -191,8 +193,13 @@ test('Desktop native shell reuses its host executable without requiring a global
     const windows = process.platform === 'win32';
     const launcher = await readFile(join(scoped.DSH_HITHINK_FINANCE_BIN, windows ? 'hithink-finance.cmd' : 'hithink-finance'), 'utf8');
     assert.ok(launcher.includes('ELECTRON_RUN_AS_NODE=1'));
-    if (windows) assert.equal(scoped.DSH_HITHINK_FINANCE_NODE, process.execPath);
-    else assert.ok(launcher.includes(process.execPath));
+    if (windows) {
+      assert.equal(scoped.DSH_HITHINK_FINANCE_NODE, process.execPath);
+      assert.equal(scoped.DSH_HITHINK_FINANCE_ENTRY, resolveCliPackage().entry);
+    } else {
+      assert.ok(launcher.includes(process.execPath));
+      assert.ok(launcher.includes(resolveCliPackage().entry));
+    }
   } finally {
     if (previous) Object.defineProperty(process.versions, 'electron', previous);
     else delete process.versions.electron;

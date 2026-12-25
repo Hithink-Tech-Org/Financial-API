@@ -1,11 +1,9 @@
 import { spawn } from 'node:child_process';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 
-const require = createRequire(import.meta.url);
 const CLI_PACKAGE = '@hithink-tech/hithink-finance-cli';
 const MAX_CAPTURE = 128 * 1024;
 const AUTH_ORIGIN = 'https://upass.10jqka.com.cn';
@@ -83,9 +81,8 @@ export function checkedEnvelope(result, operation, acceptedCodes = [0]) {
 
 export function resolveCliPackage() {
   try {
-    const manifest = require.resolve(`${CLI_PACKAGE}/package.json`);
-    const directory = realpathSync(dirname(manifest));
-    const metadata = JSON.parse(readFileSync(manifest, 'utf8'));
+    const directory = realpathSync(fileURLToPath(new URL('../../dist/cli/', import.meta.url)));
+    const metadata = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8'));
     const bin = metadata.bin?.['hithink-finance'];
     if (metadata.name !== CLI_PACKAGE || typeof bin !== 'string' || !bin || isAbsolute(bin)) throw new Error('Invalid CLI package entry');
     const entry = realpathSync(resolve(directory, bin));
